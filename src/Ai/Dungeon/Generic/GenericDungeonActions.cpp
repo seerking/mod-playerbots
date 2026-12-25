@@ -103,3 +103,22 @@ bool GenericAoeEngageAction::Execute(Event event)
 {
     return botAI->DoSpecificAction("aoe", event, true);
 }
+
+bool GenericMoveBehindAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("set behind", event, true);
+}
+
+bool GenericDodgeFrontalAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("set behind", event, true);
+}
+
+bool GenericRangedRepositionAction::Execute(Event event)
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (target && target->IsAlive() && bot->GetDistance(target) < 10.0f)
+        return botAI->DoSpecificAction("move out of enemy contact", event, true);
+
+    return botAI->DoSpecificAction("move from group", event, true);
+}

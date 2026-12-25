@@ -229,3 +229,57 @@ bool GenericAoeThresholdTrigger::IsActive()
     // Tianlan dk_0 / mage_2 / warlock_0 AoE threshold: >= 3 engaged enemies.
     return AI_VALUE(uint8, "attackers count") >= 3;
 }
+
+bool GenericMeleeBehindTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot) || botAI->IsHeal(bot) || botAI->IsRanged(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive() || target->GetVictim() == bot)
+        return false;
+
+    return target->isInFront(bot, M_PI);
+}
+
+bool GenericAvoidFrontalCleaveTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive() || target->GetVictim() == bot)
+        return false;
+
+    // Non-tank within ±60 degrees (120° total cone) and < 12 yards of boss/target front.
+    return bot->GetDistance(target) < 12.0f && target->isInFront(bot, static_cast<float>(M_PI * 2.0 / 3.0));
+}
+
+bool GenericRangedKeepDistanceTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot))
+        return false;
+
+    if (!botAI->IsRanged(bot) && !botAI->IsHeal(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (target && target->IsAlive() && bot->GetDistance(target) < 10.0f)
+        return true;
+
+    // Also check if clustered within 6 yards of another group member.
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld())
+            continue;
+        if (bot->GetDistance(member) < 6.0f)
+            return true;
+    }
+
+    return false;
+}

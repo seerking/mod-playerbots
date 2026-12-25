@@ -114,4 +114,25 @@ public:
     bool Execute(Event event) override;
 };
 
+class GenericMoveBehindAction : public Action
+{
+public:
+    GenericMoveBehindAction(PlayerbotAI* botAI) : Action(botAI, "generic move behind") {}
+    bool Execute(Event event) override;
+};
+
+class GenericDodgeFrontalAction : public Action
+{
+public:
+    GenericDodgeFrontalAction(PlayerbotAI* botAI) : Action(botAI, "generic dodge frontal") {}
+    bool Execute(Event event) override;
+};
+
+class GenericRangedRepositionAction : public Action
+{
+public:
+    GenericRangedRepositionAction(PlayerbotAI* botAI) : Action(botAI, "generic ranged reposition") {}
+    bool Execute(Event event) override;
+};
+
 #endif

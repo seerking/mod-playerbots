@@ -30,6 +30,9 @@ public:
         creators["generic execute burst"] = &GenericDungeonActionContext::generic_execute_burst;
         creators["generic cc non boss"] = &GenericDungeonActionContext::generic_cc_non_boss;
         creators["generic aoe engage"] = &GenericDungeonActionContext::generic_aoe_engage;
+        creators["generic move behind"] = &GenericDungeonActionContext::generic_move_behind;
+        creators["generic dodge frontal"] = &GenericDungeonActionContext::generic_dodge_frontal;
+        creators["generic ranged reposition"] = &GenericDungeonActionContext::generic_ranged_reposition;
     }
 
 private:
@@ -48,6 +51,9 @@ private:
     static Action* generic_execute_burst(PlayerbotAI* botAI) { return new GenericExecuteBurstAction(botAI); }
     static Action* generic_cc_non_boss(PlayerbotAI* botAI) { return new GenericCcNonBossAction(botAI); }
     static Action* generic_aoe_engage(PlayerbotAI* botAI) { return new GenericAoeEngageAction(botAI); }
+    static Action* generic_move_behind(PlayerbotAI* botAI) { return new GenericMoveBehindAction(botAI); }
+    static Action* generic_dodge_frontal(PlayerbotAI* botAI) { return new GenericDodgeFrontalAction(botAI); }
+    static Action* generic_ranged_reposition(PlayerbotAI* botAI) { return new GenericRangedRepositionAction(botAI); }
 };
 
 #endif

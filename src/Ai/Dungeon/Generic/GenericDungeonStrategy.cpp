@@ -51,4 +51,12 @@ void GenericDungeonStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("generic cc non boss", ACTION_INTERRUPT + 1) }));
     triggers.push_back(new TriggerNode("generic aoe threshold",
         { NextAction("generic aoe engage", ACTION_HIGH + 1) }));
+
+    // 8. Generic positioning rules (rear flank, frontal cleave dodge, ranged spacing/spread)
+    triggers.push_back(new TriggerNode("generic melee behind",
+        { NextAction("generic move behind", ACTION_MOVE + 4) }));
+    triggers.push_back(new TriggerNode("generic avoid frontal cleave",
+        { NextAction("generic dodge frontal", ACTION_MOVE + 5) }));
+    triggers.push_back(new TriggerNode("generic ranged keep distance",
+        { NextAction("generic ranged reposition", ACTION_MOVE + 3) }));
 }

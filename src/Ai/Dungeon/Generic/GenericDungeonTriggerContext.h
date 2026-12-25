@@ -30,6 +30,9 @@ public:
         creators["generic execute phase"] = &GenericDungeonTriggerContext::generic_execute_phase;
         creators["generic trash cc"] = &GenericDungeonTriggerContext::generic_trash_cc;
         creators["generic aoe threshold"] = &GenericDungeonTriggerContext::generic_aoe_threshold;
+        creators["generic melee behind"] = &GenericDungeonTriggerContext::generic_melee_behind;
+        creators["generic avoid frontal cleave"] = &GenericDungeonTriggerContext::generic_avoid_frontal_cleave;
+        creators["generic ranged keep distance"] = &GenericDungeonTriggerContext::generic_ranged_keep_distance;
     }
 
 private:
@@ -48,6 +51,9 @@ private:
     static Trigger* generic_execute_phase(PlayerbotAI* botAI) { return new GenericExecutePhaseTrigger(botAI); }
     static Trigger* generic_trash_cc(PlayerbotAI* botAI) { return new GenericTrashCcTrigger(botAI); }
     static Trigger* generic_aoe_threshold(PlayerbotAI* botAI) { return new GenericAoeThresholdTrigger(botAI); }
+    static Trigger* generic_melee_behind(PlayerbotAI* botAI) { return new GenericMeleeBehindTrigger(botAI); }
+    static Trigger* generic_avoid_frontal_cleave(PlayerbotAI* botAI) { return new GenericAvoidFrontalCleaveTrigger(botAI); }
+    static Trigger* generic_ranged_keep_distance(PlayerbotAI* botAI) { return new GenericRangedKeepDistanceTrigger(botAI); }
 };
 
 #endif

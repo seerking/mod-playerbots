@@ -114,4 +114,25 @@ public:
     bool IsActive() override;
 };
 
+class GenericMeleeBehindTrigger : public Trigger
+{
+public:
+    GenericMeleeBehindTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic melee behind") {}
+    bool IsActive() override;
+};
+
+class GenericAvoidFrontalCleaveTrigger : public Trigger
+{
+public:
+    GenericAvoidFrontalCleaveTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic avoid frontal cleave") {}
+    bool IsActive() override;
+};
+
+class GenericRangedKeepDistanceTrigger : public Trigger
+{
+public:
+    GenericRangedKeepDistanceTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic ranged keep distance") {}
+    bool IsActive() override;
+};
+
 #endif
