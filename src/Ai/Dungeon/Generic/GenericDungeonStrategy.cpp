@@ -1,0 +1,30 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#include "GenericDungeonStrategy.h"
+
+void GenericDungeonStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
+{
+    // 1. Avoid ground hazards / harmful auras
+    triggers.push_back(new TriggerNode("generic avoid aoe",
+        { NextAction("generic dodge aoe", ACTION_MOVE + 6) }));
+
+    // 2. Priority add switching (Skull/Cross or fragile caster/healer adds)
+    triggers.push_back(new TriggerNode("generic priority add",
+        { NextAction("generic switch priority add", ACTION_RAID + 2) }));
+
+    // 3. Healer emergency save & dispel
+    triggers.push_back(new TriggerNode("generic healer emergency",
+        { NextAction("generic emergency heal", ACTION_EMERGENCY + 2) }));
+    triggers.push_back(new TriggerNode("generic healer dispel",
+        { NextAction("generic dispel priority", ACTION_HIGH + 5) }));
+
+    // 4. Tank positioning (face away from group) & taunt swap
+    triggers.push_back(new TriggerNode("generic tank face away",
+        { NextAction("generic turn boss away", ACTION_MOVE + 3) }));
+    triggers.push_back(new TriggerNode("generic tank taunt swap",
+        { NextAction("generic taunt swap", ACTION_EMERGENCY + 1) }));
+}
