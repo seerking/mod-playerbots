@@ -292,6 +292,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         engine->addStrategy("avoid aoe", false);
 
     engine->addStrategy("formation", false);
+    engine->addStrategy("dungeon-generic", false);
 
     switch (player->getClass())
     {
