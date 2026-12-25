@@ -1,0 +1,41 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_GENERICDUNGEONTRIGGERCONTEXT_H
+#define PLAYERBOTS_GENERICDUNGEONTRIGGERCONTEXT_H
+
+#include "GenericDungeonTriggers.h"
+#include "NamedObjectContext.h"
+
+class GenericDungeonTriggerContext : public NamedObjectContext<Trigger>
+{
+public:
+    GenericDungeonTriggerContext()
+    {
+        creators["generic avoid aoe"] = &GenericDungeonTriggerContext::generic_avoid_aoe;
+        creators["generic priority add"] = &GenericDungeonTriggerContext::generic_priority_add;
+        creators["generic healer emergency"] = &GenericDungeonTriggerContext::generic_healer_emergency;
+        creators["generic healer dispel"] = &GenericDungeonTriggerContext::generic_healer_dispel;
+        creators["generic tank face away"] = &GenericDungeonTriggerContext::generic_tank_face_away;
+        creators["generic tank taunt swap"] = &GenericDungeonTriggerContext::generic_tank_taunt_swap;
+        creators["generic interrupt"] = &GenericDungeonTriggerContext::generic_interrupt;
+        creators["generic tank multi target rotate"] = &GenericDungeonTriggerContext::generic_tank_multi_target_rotate;
+        creators["generic safe gap close"] = &GenericDungeonTriggerContext::generic_safe_gap_close;
+    }
+
+private:
+    static Trigger* generic_avoid_aoe(PlayerbotAI* botAI) { return new GenericAvoidAoeTrigger(botAI); }
+    static Trigger* generic_priority_add(PlayerbotAI* botAI) { return new GenericPriorityAddTrigger(botAI); }
+    static Trigger* generic_healer_emergency(PlayerbotAI* botAI) { return new GenericHealerEmergencyTrigger(botAI); }
+    static Trigger* generic_healer_dispel(PlayerbotAI* botAI) { return new GenericHealerDispelTrigger(botAI); }
+    static Trigger* generic_tank_face_away(PlayerbotAI* botAI) { return new GenericTankFaceAwayTrigger(botAI); }
+    static Trigger* generic_tank_taunt_swap(PlayerbotAI* botAI) { return new GenericTankTauntSwapTrigger(botAI); }
+    static Trigger* generic_interrupt(PlayerbotAI* botAI) { return new GenericInterruptTrigger(botAI); }
+    static Trigger* generic_tank_multi_target_rotate(PlayerbotAI* botAI) { return new GenericTankMultiTargetRotateTrigger(botAI); }
+    static Trigger* generic_safe_gap_close(PlayerbotAI* botAI) { return new GenericSafeGapCloseTrigger(botAI); }
+};
+
+#endif
