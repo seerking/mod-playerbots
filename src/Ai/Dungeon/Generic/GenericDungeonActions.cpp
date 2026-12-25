@@ -1,0 +1,56 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#include "GenericDungeonActions.h"
+#include "Playerbots.h"
+
+bool GenericDodgeAoeAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("move out of collision", event, true);
+}
+
+bool GenericSwitchPriorityAddAction::Execute(Event event)
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    ObjectGuid skull = group->GetTargetIcon(7);
+    if (skull.IsEmpty())
+        return false;
+
+    Unit* add = ObjectAccessor::GetUnit(*bot, skull);
+    if (!add || !add->IsAlive())
+        return false;
+
+    bot->SetSelection(add->GetGUID());
+    return true;
+}
+
+bool GenericEmergencyHealAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("heal", event, true);
+}
+
+bool GenericDispelPriorityAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("dispel", event, true);
+}
+
+bool GenericTurnBossAwayAction::Execute(Event event)
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    // Step slightly behind the target relative to its current facing if possible.
+    return botAI->DoSpecificAction("reach melee", event, true);
+}
+
+bool GenericTauntSwapAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("taunt", event, true);
+}

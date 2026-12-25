@@ -1,0 +1,54 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_GENERICDUNGEONACTIONS_H
+#define PLAYERBOTS_GENERICDUNGEONACTIONS_H
+
+#include "Action.h"
+
+class GenericDodgeAoeAction : public Action
+{
+public:
+    GenericDodgeAoeAction(PlayerbotAI* botAI) : Action(botAI, "generic dodge aoe") {}
+    bool Execute(Event event) override;
+};
+
+class GenericSwitchPriorityAddAction : public Action
+{
+public:
+    GenericSwitchPriorityAddAction(PlayerbotAI* botAI) : Action(botAI, "generic switch priority add") {}
+    bool Execute(Event event) override;
+};
+
+class GenericEmergencyHealAction : public Action
+{
+public:
+    GenericEmergencyHealAction(PlayerbotAI* botAI) : Action(botAI, "generic emergency heal") {}
+    bool Execute(Event event) override;
+};
+
+class GenericDispelPriorityAction : public Action
+{
+public:
+    GenericDispelPriorityAction(PlayerbotAI* botAI) : Action(botAI, "generic dispel priority") {}
+    bool Execute(Event event) override;
+};
+
+class GenericTurnBossAwayAction : public Action
+{
+public:
+    GenericTurnBossAwayAction(PlayerbotAI* botAI) : Action(botAI, "generic turn boss away") {}
+    bool Execute(Event event) override;
+};
+
+class GenericTauntSwapAction : public Action
+{
+public:
+    GenericTauntSwapAction(PlayerbotAI* botAI) : Action(botAI, "generic taunt swap") {}
+    bool Execute(Event event) override;
+};
+
+#endif

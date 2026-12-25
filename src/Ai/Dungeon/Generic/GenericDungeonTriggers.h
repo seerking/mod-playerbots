@@ -1,0 +1,54 @@
+/*
+ * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
+ * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
+ * or (at your option) any later version.
+ */
+
+#ifndef PLAYERBOTS_GENERICDUNGEONTRIGGERS_H
+#define PLAYERBOTS_GENERICDUNGEONTRIGGERS_H
+
+#include "Trigger.h"
+
+class GenericAvoidAoeTrigger : public Trigger
+{
+public:
+    GenericAvoidAoeTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic avoid aoe") {}
+    bool IsActive() override;
+};
+
+class GenericPriorityAddTrigger : public Trigger
+{
+public:
+    GenericPriorityAddTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic priority add") {}
+    bool IsActive() override;
+};
+
+class GenericHealerEmergencyTrigger : public Trigger
+{
+public:
+    GenericHealerEmergencyTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic healer emergency") {}
+    bool IsActive() override;
+};
+
+class GenericHealerDispelTrigger : public Trigger
+{
+public:
+    GenericHealerDispelTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic healer dispel") {}
+    bool IsActive() override;
+};
+
+class GenericTankFaceAwayTrigger : public Trigger
+{
+public:
+    GenericTankFaceAwayTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic tank face away") {}
+    bool IsActive() override;
+};
+
+class GenericTankTauntSwapTrigger : public Trigger
+{
+public:
+    GenericTankTauntSwapTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic tank taunt swap") {}
+    bool IsActive() override;
+};
+
+#endif
