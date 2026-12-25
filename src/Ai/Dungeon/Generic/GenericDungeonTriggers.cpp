@@ -5,7 +5,9 @@
  */
 
 #include "GenericDungeonTriggers.h"
+#include "GameTime.h"
 #include "Playerbots.h"
+#include <unordered_map>
 
 bool GenericAvoidAoeTrigger::IsActive()
 {
@@ -76,7 +78,15 @@ bool GenericTankTauntSwapTrigger::IsActive()
             return true;
     }
 
-    // 2. Scan nearby attackers within 30 yards (Tianlan paladin_1 findOTEnemy pattern).
+    // 2. Throttled (1s) scan of nearby attackers within 30 yards (Tianlan paladin_1 findOTEnemy pattern).
+    static std::unordered_map<uint64, std::pair<uint32, bool>> otScanCache;
+    uint64 const botKey = bot->GetGUID().GetRawValue();
+    uint32 const nowMs = getMSTime();
+    auto it = otScanCache.find(botKey);
+    if (it != otScanCache.end() && getMSTimeDiff(it->second.first, nowMs) < 1000)
+        return it->second.second;
+
+    bool foundOt = false;
     GuidVector attackers = AI_VALUE(GuidVector, "attackers");
     for (ObjectGuid const& guid : attackers)
     {
@@ -86,10 +96,14 @@ bool GenericTankTauntSwapTrigger::IsActive()
 
         Unit* victim = enemy->GetVictim();
         if (victim && victim != bot && victim->IsAlive() && victim->ToPlayer() && !botAI->IsTank(victim->ToPlayer()))
-            return true;
+        {
+            foundOt = true;
+            break;
+        }
     }
 
-    return false;
+    otScanCache[botKey] = { nowMs, foundOt };
+    return foundOt;
 }
 
 bool GenericInterruptTrigger::IsActive()
