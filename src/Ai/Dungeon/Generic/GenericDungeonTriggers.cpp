@@ -67,13 +67,29 @@ bool GenericTankTauntSwapTrigger::IsActive()
     if (!bot->IsInCombat() || !botAI->IsTank(bot))
         return false;
 
+    // 1. Check current target first.
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive())
-        return false;
+    if (target && target->IsAlive())
+    {
+        Unit* victim = target->GetVictim();
+        if (victim && victim != bot && victim->ToPlayer() && !botAI->IsTank(victim->ToPlayer()))
+            return true;
+    }
 
-    // Trigger when a non-tank ally has aggro on the current target.
-    Unit* victim = target->GetVictim();
-    return victim && victim != bot && victim->ToPlayer() && !botAI->IsTank(victim->ToPlayer());
+    // 2. Scan nearby attackers within 30 yards (Tianlan paladin_1 findOTEnemy pattern).
+    GuidVector attackers = AI_VALUE(GuidVector, "attackers");
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* enemy = ObjectAccessor::GetUnit(*bot, guid);
+        if (!enemy || !enemy->IsAlive() || bot->GetDistance(enemy) > 30.0f)
+            continue;
+
+        Unit* victim = enemy->GetVictim();
+        if (victim && victim != bot && victim->IsAlive() && victim->ToPlayer() && !botAI->IsTank(victim->ToPlayer()))
+            return true;
+    }
+
+    return false;
 }
 
 bool GenericInterruptTrigger::IsActive()
@@ -110,8 +126,22 @@ bool GenericSafeGapCloseTrigger::IsActive()
     if (dist < 10.0f || dist > 20.0f)
         return false;
 
-    // ADD protection: avoid charging if target is surrounded by unpulled mobs.
-    return target->IsNonMeleeSpellCast(false);
+    if (!target->IsNonMeleeSpellCast(false))
+        return false;
+
+    // ADD protection (Tianlan warrior_2/druid_1): avoid charging if target has extra nearby enemies.
+    GuidVector attackers = AI_VALUE(GuidVector, "attackers");
+    uint8 nearbyCount = 0;
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* enemy = ObjectAccessor::GetUnit(*bot, guid);
+        if (!enemy || !enemy->IsAlive() || enemy->GetGUID() == target->GetGUID())
+            continue;
+        if (target->GetDistance(enemy) <= 8.0f)
+            ++nearbyCount;
+    }
+
+    return nearbyCount <= 1;
 }
 
 bool GenericTankBuffMaintainTrigger::IsActive()
