@@ -230,16 +230,40 @@ bool GenericAoeThresholdTrigger::IsActive()
     return AI_VALUE(uint8, "attackers count") >= 3;
 }
 
+namespace
+{
+    inline bool CanTriggerMove(uint64 botKey, uint64 tag, uint32 cooldownMs = 2000)
+    {
+        static std::unordered_map<uint64, uint32> moveCooldowns;
+        uint64 const key = (botKey << 4) ^ tag;
+        uint32 const nowMs = getMSTime();
+        auto it = moveCooldowns.find(key);
+        if (it != moveCooldowns.end() && getMSTimeDiff(it->second, nowMs) < cooldownMs)
+            return false;
+        moveCooldowns[key] = nowMs;
+        return true;
+    }
+
+    inline bool IsEliteOrBoss(Unit* target)
+    {
+        Creature* creature = target ? target->ToCreature() : nullptr;
+        return creature && (creature->isElite() || creature->IsDungeonBoss() || creature->isWorldBoss());
+    }
+}
+
 bool GenericMeleeBehindTrigger::IsActive()
 {
     if (!bot->IsInCombat() || botAI->IsTank(bot) || botAI->IsHeal(bot) || botAI->IsRanged(bot))
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive() || target->GetVictim() == bot)
+    if (!target || !target->IsAlive() || target->GetVictim() == bot || !IsEliteOrBoss(target))
         return false;
 
-    return target->isInFront(bot, M_PI);
+    if (!target->isInFront(bot, M_PI))
+        return false;
+
+    return CanTriggerMove(bot->GetGUID().GetRawValue(), 1, 2000);
 }
 
 bool GenericAvoidFrontalCleaveTrigger::IsActive()
@@ -248,11 +272,14 @@ bool GenericAvoidFrontalCleaveTrigger::IsActive()
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive() || target->GetVictim() == bot)
+    if (!target || !target->IsAlive() || target->GetVictim() == bot || !IsEliteOrBoss(target))
         return false;
 
-    // Non-tank within ±60 degrees (120° total cone) and < 12 yards of boss/target front.
-    return bot->GetDistance(target) < 12.0f && target->isInFront(bot, static_cast<float>(M_PI * 2.0 / 3.0));
+    // Non-tank within ±60 degrees (120° total cone) and < 12 yards of boss/elite front.
+    if (bot->GetDistance(target) >= 12.0f || !target->isInFront(bot, static_cast<float>(M_PI * 2.0 / 3.0)))
+        return false;
+
+    return CanTriggerMove(bot->GetGUID().GetRawValue(), 2, 2000);
 }
 
 bool GenericRangedKeepDistanceTrigger::IsActive()
@@ -265,7 +292,11 @@ bool GenericRangedKeepDistanceTrigger::IsActive()
 
     Unit* target = AI_VALUE(Unit*, "current target");
     if (target && target->IsAlive() && bot->GetDistance(target) < 10.0f)
-        return true;
+        return CanTriggerMove(bot->GetGUID().GetRawValue(), 3, 2000);
+
+    // Do not interrupt active casts/heals just for routine spread spacing.
+    if (bot->IsNonMeleeSpellCast(false))
+        return false;
 
     // Also check if clustered within 6 yards of another group member.
     Group* group = bot->GetGroup();
@@ -278,7 +309,7 @@ bool GenericRangedKeepDistanceTrigger::IsActive()
         if (!member || member == bot || !member->IsAlive() || !member->IsInWorld())
             continue;
         if (bot->GetDistance(member) < 6.0f)
-            return true;
+            return CanTriggerMove(bot->GetGUID().GetRawValue(), 4, 2500);
     }
 
     return false;
