@@ -51,4 +51,25 @@ public:
     bool Execute(Event event) override;
 };
 
+class GenericInterruptCastAction : public Action
+{
+public:
+    GenericInterruptCastAction(PlayerbotAI* botAI) : Action(botAI, "generic interrupt cast") {}
+    bool Execute(Event event) override;
+};
+
+class GenericRotateThreatTargetAction : public Action
+{
+public:
+    GenericRotateThreatTargetAction(PlayerbotAI* botAI) : Action(botAI, "generic rotate threat target") {}
+    bool Execute(Event event) override;
+};
+
+class GenericChargeIfSafeAction : public Action
+{
+public:
+    GenericChargeIfSafeAction(PlayerbotAI* botAI) : Action(botAI, "generic charge if safe") {}
+    bool Execute(Event event) override;
+};
+
 #endif

@@ -51,4 +51,25 @@ public:
     bool IsActive() override;
 };
 
+class GenericInterruptTrigger : public Trigger
+{
+public:
+    GenericInterruptTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic interrupt") {}
+    bool IsActive() override;
+};
+
+class GenericTankMultiTargetRotateTrigger : public Trigger
+{
+public:
+    GenericTankMultiTargetRotateTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic tank multi target rotate") {}
+    bool IsActive() override;
+};
+
+class GenericSafeGapCloseTrigger : public Trigger
+{
+public:
+    GenericSafeGapCloseTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic safe gap close") {}
+    bool IsActive() override;
+};
+
 #endif

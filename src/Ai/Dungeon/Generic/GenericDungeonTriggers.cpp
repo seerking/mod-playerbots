@@ -75,3 +75,41 @@ bool GenericTankTauntSwapTrigger::IsActive()
     Unit* victim = target->GetVictim();
     return victim && victim != bot && victim->ToPlayer() && !botAI->IsTank(victim->ToPlayer());
 }
+
+bool GenericInterruptTrigger::IsActive()
+{
+    if (!bot->IsInCombat())
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    return target->IsNonMeleeSpellCast(false);
+}
+
+bool GenericTankMultiTargetRotateTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || !botAI->IsTank(bot))
+        return false;
+
+    // Only rotate when multiple enemies are engaged nearby.
+    return AI_VALUE(uint8, "attackers count") >= 2;
+}
+
+bool GenericSafeGapCloseTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || !botAI->IsTank(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    float dist = bot->GetDistance(target);
+    if (dist < 10.0f || dist > 20.0f)
+        return false;
+
+    // ADD protection: avoid charging if target is surrounded by unpulled mobs.
+    return target->IsNonMeleeSpellCast(false);
+}

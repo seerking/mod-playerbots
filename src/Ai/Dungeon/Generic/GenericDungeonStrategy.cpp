@@ -27,4 +27,12 @@ void GenericDungeonStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("generic turn boss away", ACTION_MOVE + 3) }));
     triggers.push_back(new TriggerNode("generic tank taunt swap",
         { NextAction("generic taunt swap", ACTION_EMERGENCY + 1) }));
+
+    // 5. Tianlan-inspired generic enhancements
+    triggers.push_back(new TriggerNode("generic interrupt",
+        { NextAction("generic interrupt cast", ACTION_INTERRUPT + 2) }));
+    triggers.push_back(new TriggerNode("generic tank multi target rotate",
+        { NextAction("generic rotate threat target", ACTION_HIGH + 2) }));
+    triggers.push_back(new TriggerNode("generic safe gap close",
+        { NextAction("generic charge if safe", ACTION_MOVE + 2) }));
 }

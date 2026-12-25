@@ -54,3 +54,18 @@ bool GenericTauntSwapAction::Execute(Event event)
 {
     return botAI->DoSpecificAction("taunt", event, true);
 }
+
+bool GenericInterruptCastAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("interrupt", event, true);
+}
+
+bool GenericRotateThreatTargetAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("attack least hp target", event, true);
+}
+
+bool GenericChargeIfSafeAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("charge", event, true);
+}
