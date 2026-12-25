@@ -6,6 +6,7 @@
 
 #include "GenericDungeonTriggers.h"
 #include "GameTime.h"
+#include "GroupCoordination.h"
 #include "Playerbots.h"
 #include <unordered_map>
 
@@ -41,7 +42,10 @@ bool GenericHealerEmergencyTrigger::IsActive()
         return false;
 
     Unit* lowest = AI_VALUE(Unit*, "party member to heal");
-    return lowest && lowest->IsAlive() && lowest->GetHealthPct() < 35.0f;
+    if (!lowest || !lowest->IsAlive() || lowest->GetHealthPct() >= 35.0f)
+        return false;
+
+    return !GenericGroupCoord::IsHealReservedByOther(lowest->GetGUID().GetRawValue(), bot->GetGUID().GetRawValue());
 }
 
 bool GenericHealerDispelTrigger::IsActive()
@@ -112,10 +116,10 @@ bool GenericInterruptTrigger::IsActive()
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive())
+    if (!target || !target->IsAlive() || !target->IsNonMeleeSpellCast(false))
         return false;
 
-    return target->IsNonMeleeSpellCast(false);
+    return !GenericGroupCoord::IsInterruptReservedByOther(target->GetGUID().GetRawValue(), bot->GetGUID().GetRawValue());
 }
 
 bool GenericTankMultiTargetRotateTrigger::IsActive()

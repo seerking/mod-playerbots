@@ -5,6 +5,7 @@
  */
 
 #include "GenericDungeonActions.h"
+#include "GroupCoordination.h"
 #include "Playerbots.h"
 
 bool GenericDodgeAoeAction::Execute(Event event)
@@ -57,6 +58,9 @@ bool GenericTauntSwapAction::Execute(Event event)
 
 bool GenericInterruptCastAction::Execute(Event event)
 {
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (target && !GenericGroupCoord::TryReserveInterrupt(target->GetGUID().GetRawValue(), bot->GetGUID().GetRawValue()))
+        return false;
     return botAI->DoSpecificAction("interrupt", event, true);
 }
 
