@@ -24,6 +24,9 @@ public:
         creators["generic interrupt cast"] = &GenericDungeonActionContext::generic_interrupt_cast;
         creators["generic rotate threat target"] = &GenericDungeonActionContext::generic_rotate_threat_target;
         creators["generic charge if safe"] = &GenericDungeonActionContext::generic_charge_if_safe;
+        creators["generic maintain tank buff"] = &GenericDungeonActionContext::generic_maintain_tank_buff;
+        creators["generic preheal tank"] = &GenericDungeonActionContext::generic_preheal_tank;
+        creators["generic ranged defensive"] = &GenericDungeonActionContext::generic_ranged_defensive;
     }
 
 private:
@@ -36,6 +39,9 @@ private:
     static Action* generic_interrupt_cast(PlayerbotAI* botAI) { return new GenericInterruptCastAction(botAI); }
     static Action* generic_rotate_threat_target(PlayerbotAI* botAI) { return new GenericRotateThreatTargetAction(botAI); }
     static Action* generic_charge_if_safe(PlayerbotAI* botAI) { return new GenericChargeIfSafeAction(botAI); }
+    static Action* generic_maintain_tank_buff(PlayerbotAI* botAI) { return new GenericMaintainTankBuffAction(botAI); }
+    static Action* generic_preheal_tank(PlayerbotAI* botAI) { return new GenericPrehealTankAction(botAI); }
+    static Action* generic_ranged_defensive(PlayerbotAI* botAI) { return new GenericRangedDefensiveAction(botAI); }
 };
 
 #endif

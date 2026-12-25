@@ -24,6 +24,9 @@ public:
         creators["generic interrupt"] = &GenericDungeonTriggerContext::generic_interrupt;
         creators["generic tank multi target rotate"] = &GenericDungeonTriggerContext::generic_tank_multi_target_rotate;
         creators["generic safe gap close"] = &GenericDungeonTriggerContext::generic_safe_gap_close;
+        creators["generic tank buff maintain"] = &GenericDungeonTriggerContext::generic_tank_buff_maintain;
+        creators["generic healer preheal"] = &GenericDungeonTriggerContext::generic_healer_preheal;
+        creators["generic ranged survival"] = &GenericDungeonTriggerContext::generic_ranged_survival;
     }
 
 private:
@@ -36,6 +39,9 @@ private:
     static Trigger* generic_interrupt(PlayerbotAI* botAI) { return new GenericInterruptTrigger(botAI); }
     static Trigger* generic_tank_multi_target_rotate(PlayerbotAI* botAI) { return new GenericTankMultiTargetRotateTrigger(botAI); }
     static Trigger* generic_safe_gap_close(PlayerbotAI* botAI) { return new GenericSafeGapCloseTrigger(botAI); }
+    static Trigger* generic_tank_buff_maintain(PlayerbotAI* botAI) { return new GenericTankBuffMaintainTrigger(botAI); }
+    static Trigger* generic_healer_preheal(PlayerbotAI* botAI) { return new GenericHealerPrehealTrigger(botAI); }
+    static Trigger* generic_ranged_survival(PlayerbotAI* botAI) { return new GenericRangedSurvivalTrigger(botAI); }
 };
 
 #endif

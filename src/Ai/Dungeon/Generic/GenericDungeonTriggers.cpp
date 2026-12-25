@@ -113,3 +113,32 @@ bool GenericSafeGapCloseTrigger::IsActive()
     // ADD protection: avoid charging if target is surrounded by unpulled mobs.
     return target->IsNonMeleeSpellCast(false);
 }
+
+bool GenericTankBuffMaintainTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || !botAI->IsHeal(bot))
+        return false;
+
+    Unit* lowest = AI_VALUE(Unit*, "party member to heal");
+    return lowest && lowest->IsAlive() && lowest->GetHealthPct() >= 70.0f;
+}
+
+bool GenericHealerPrehealTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || !botAI->IsHeal(bot))
+        return false;
+
+    Unit* lowest = AI_VALUE(Unit*, "party member to heal");
+    return lowest && lowest->IsAlive() && lowest->GetHealthPct() >= 35.0f && lowest->GetHealthPct() < 70.0f;
+}
+
+bool GenericRangedSurvivalTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot) || botAI->IsHeal(bot))
+        return false;
+
+    if (!botAI->IsRanged(bot))
+        return false;
+
+    return bot->GetHealthPct() <= 70.0f || AI_VALUE(uint8, "attackers count") >= 3;
+}

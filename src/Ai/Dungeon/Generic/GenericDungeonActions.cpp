@@ -69,3 +69,18 @@ bool GenericChargeIfSafeAction::Execute(Event event)
 {
     return botAI->DoSpecificAction("charge", event, true);
 }
+
+bool GenericMaintainTankBuffAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("heal", event, true);
+}
+
+bool GenericPrehealTankAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("heal", event, true);
+}
+
+bool GenericRangedDefensiveAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("flee", event, true);
+}

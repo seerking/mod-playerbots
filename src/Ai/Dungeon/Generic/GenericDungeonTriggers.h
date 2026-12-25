@@ -72,4 +72,25 @@ public:
     bool IsActive() override;
 };
 
+class GenericTankBuffMaintainTrigger : public Trigger
+{
+public:
+    GenericTankBuffMaintainTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic tank buff maintain") {}
+    bool IsActive() override;
+};
+
+class GenericHealerPrehealTrigger : public Trigger
+{
+public:
+    GenericHealerPrehealTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic healer preheal") {}
+    bool IsActive() override;
+};
+
+class GenericRangedSurvivalTrigger : public Trigger
+{
+public:
+    GenericRangedSurvivalTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic ranged survival") {}
+    bool IsActive() override;
+};
+
 #endif

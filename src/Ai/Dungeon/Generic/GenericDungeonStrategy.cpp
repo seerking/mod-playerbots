@@ -35,4 +35,12 @@ void GenericDungeonStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("generic rotate threat target", ACTION_HIGH + 2) }));
     triggers.push_back(new TriggerNode("generic safe gap close",
         { NextAction("generic charge if safe", ACTION_MOVE + 2) }));
+
+    // 6. Tianlan-inspired healer & ranged survival enhancements
+    triggers.push_back(new TriggerNode("generic tank buff maintain",
+        { NextAction("generic maintain tank buff", ACTION_HIGH + 4) }));
+    triggers.push_back(new TriggerNode("generic healer preheal",
+        { NextAction("generic preheal tank", ACTION_HIGH + 3) }));
+    triggers.push_back(new TriggerNode("generic ranged survival",
+        { NextAction("generic ranged defensive", ACTION_EMERGENCY + 1) }));
 }

@@ -72,4 +72,25 @@ public:
     bool Execute(Event event) override;
 };
 
+class GenericMaintainTankBuffAction : public Action
+{
+public:
+    GenericMaintainTankBuffAction(PlayerbotAI* botAI) : Action(botAI, "generic maintain tank buff") {}
+    bool Execute(Event event) override;
+};
+
+class GenericPrehealTankAction : public Action
+{
+public:
+    GenericPrehealTankAction(PlayerbotAI* botAI) : Action(botAI, "generic preheal tank") {}
+    bool Execute(Event event) override;
+};
+
+class GenericRangedDefensiveAction : public Action
+{
+public:
+    GenericRangedDefensiveAction(PlayerbotAI* botAI) : Action(botAI, "generic ranged defensive") {}
+    bool Execute(Event event) override;
+};
+
 #endif
