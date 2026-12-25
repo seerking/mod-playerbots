@@ -43,4 +43,12 @@ void GenericDungeonStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("generic preheal tank", ACTION_HIGH + 3) }));
     triggers.push_back(new TriggerNode("generic ranged survival",
         { NextAction("generic ranged defensive", ACTION_EMERGENCY + 1) }));
+
+    // 7. Tianlan-inspired DPS/CC/AoE rules (warlock_0 / rogue_1 / dk_0)
+    triggers.push_back(new TriggerNode("generic execute phase",
+        { NextAction("generic execute burst", ACTION_HIGH + 1) }));
+    triggers.push_back(new TriggerNode("generic trash cc",
+        { NextAction("generic cc non boss", ACTION_INTERRUPT + 1) }));
+    triggers.push_back(new TriggerNode("generic aoe threshold",
+        { NextAction("generic aoe engage", ACTION_HIGH + 1) }));
 }

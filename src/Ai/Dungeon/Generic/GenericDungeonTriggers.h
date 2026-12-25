@@ -93,4 +93,25 @@ public:
     bool IsActive() override;
 };
 
+class GenericExecutePhaseTrigger : public Trigger
+{
+public:
+    GenericExecutePhaseTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic execute phase") {}
+    bool IsActive() override;
+};
+
+class GenericTrashCcTrigger : public Trigger
+{
+public:
+    GenericTrashCcTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic trash cc") {}
+    bool IsActive() override;
+};
+
+class GenericAoeThresholdTrigger : public Trigger
+{
+public:
+    GenericAoeThresholdTrigger(PlayerbotAI* botAI) : Trigger(botAI, "generic aoe threshold") {}
+    bool IsActive() override;
+};
+
 #endif

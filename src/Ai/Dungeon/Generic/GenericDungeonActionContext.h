@@ -27,6 +27,9 @@ public:
         creators["generic maintain tank buff"] = &GenericDungeonActionContext::generic_maintain_tank_buff;
         creators["generic preheal tank"] = &GenericDungeonActionContext::generic_preheal_tank;
         creators["generic ranged defensive"] = &GenericDungeonActionContext::generic_ranged_defensive;
+        creators["generic execute burst"] = &GenericDungeonActionContext::generic_execute_burst;
+        creators["generic cc non boss"] = &GenericDungeonActionContext::generic_cc_non_boss;
+        creators["generic aoe engage"] = &GenericDungeonActionContext::generic_aoe_engage;
     }
 
 private:
@@ -42,6 +45,9 @@ private:
     static Action* generic_maintain_tank_buff(PlayerbotAI* botAI) { return new GenericMaintainTankBuffAction(botAI); }
     static Action* generic_preheal_tank(PlayerbotAI* botAI) { return new GenericPrehealTankAction(botAI); }
     static Action* generic_ranged_defensive(PlayerbotAI* botAI) { return new GenericRangedDefensiveAction(botAI); }
+    static Action* generic_execute_burst(PlayerbotAI* botAI) { return new GenericExecuteBurstAction(botAI); }
+    static Action* generic_cc_non_boss(PlayerbotAI* botAI) { return new GenericCcNonBossAction(botAI); }
+    static Action* generic_aoe_engage(PlayerbotAI* botAI) { return new GenericAoeEngageAction(botAI); }
 };
 
 #endif

@@ -93,4 +93,25 @@ public:
     bool Execute(Event event) override;
 };
 
+class GenericExecuteBurstAction : public Action
+{
+public:
+    GenericExecuteBurstAction(PlayerbotAI* botAI) : Action(botAI, "generic execute burst") {}
+    bool Execute(Event event) override;
+};
+
+class GenericCcNonBossAction : public Action
+{
+public:
+    GenericCcNonBossAction(PlayerbotAI* botAI) : Action(botAI, "generic cc non boss") {}
+    bool Execute(Event event) override;
+};
+
+class GenericAoeEngageAction : public Action
+{
+public:
+    GenericAoeEngageAction(PlayerbotAI* botAI) : Action(botAI, "generic aoe engage") {}
+    bool Execute(Event event) override;
+};
+
 #endif

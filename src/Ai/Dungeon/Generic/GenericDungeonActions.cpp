@@ -84,3 +84,18 @@ bool GenericRangedDefensiveAction::Execute(Event event)
 {
     return botAI->DoSpecificAction("flee", event, true);
 }
+
+bool GenericExecuteBurstAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("attack least hp target", event, true);
+}
+
+bool GenericCcNonBossAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("interrupt", event, true);
+}
+
+bool GenericAoeEngageAction::Execute(Event event)
+{
+    return botAI->DoSpecificAction("aoe", event, true);
+}

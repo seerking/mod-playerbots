@@ -172,3 +172,42 @@ bool GenericRangedSurvivalTrigger::IsActive()
 
     return bot->GetHealthPct() <= 70.0f || AI_VALUE(uint8, "attackers count") >= 3;
 }
+
+bool GenericExecutePhaseTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot) || botAI->IsHeal(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    // Tianlan warlock_0 execute threshold: target HP <= 25%.
+    return target->GetHealthPct() <= 25.0f;
+}
+
+bool GenericTrashCcTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsTank(bot) || botAI->IsHeal(bot))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    // Tianlan rogue_1 unitFlag=1 pattern: only spend CC on non-boss trash casting spells.
+    Creature* creature = target->ToCreature();
+    if (!creature || creature->isWorldBoss() || creature->IsDungeonBoss())
+        return false;
+
+    return target->IsNonMeleeSpellCast(false);
+}
+
+bool GenericAoeThresholdTrigger::IsActive()
+{
+    if (!bot->IsInCombat() || botAI->IsHeal(bot))
+        return false;
+
+    // Tianlan dk_0 / mage_2 / warlock_0 AoE threshold: >= 3 engaged enemies.
+    return AI_VALUE(uint8, "attackers count") >= 3;
+}

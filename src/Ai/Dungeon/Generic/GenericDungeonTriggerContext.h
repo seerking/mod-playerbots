@@ -27,6 +27,9 @@ public:
         creators["generic tank buff maintain"] = &GenericDungeonTriggerContext::generic_tank_buff_maintain;
         creators["generic healer preheal"] = &GenericDungeonTriggerContext::generic_healer_preheal;
         creators["generic ranged survival"] = &GenericDungeonTriggerContext::generic_ranged_survival;
+        creators["generic execute phase"] = &GenericDungeonTriggerContext::generic_execute_phase;
+        creators["generic trash cc"] = &GenericDungeonTriggerContext::generic_trash_cc;
+        creators["generic aoe threshold"] = &GenericDungeonTriggerContext::generic_aoe_threshold;
     }
 
 private:
@@ -42,6 +45,9 @@ private:
     static Trigger* generic_tank_buff_maintain(PlayerbotAI* botAI) { return new GenericTankBuffMaintainTrigger(botAI); }
     static Trigger* generic_healer_preheal(PlayerbotAI* botAI) { return new GenericHealerPrehealTrigger(botAI); }
     static Trigger* generic_ranged_survival(PlayerbotAI* botAI) { return new GenericRangedSurvivalTrigger(botAI); }
+    static Trigger* generic_execute_phase(PlayerbotAI* botAI) { return new GenericExecutePhaseTrigger(botAI); }
+    static Trigger* generic_trash_cc(PlayerbotAI* botAI) { return new GenericTrashCcTrigger(botAI); }
+    static Trigger* generic_aoe_threshold(PlayerbotAI* botAI) { return new GenericAoeThresholdTrigger(botAI); }
 };
 
 #endif
