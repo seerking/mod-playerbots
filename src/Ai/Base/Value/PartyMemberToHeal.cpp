@@ -120,6 +120,16 @@ Unit* PartyMemberToHeal::Calculate()
                     player->GetDistance2d(bot) <= sPlayerbotAIConfig.HealDistance && player->IsInWorld() &&
                     player->GetMap() == bot->GetMap())
                     probeValue -= carrierPriority;
+                if (sPlayerbotAIConfig.AffinityEnable && player != bot &&
+                    PlayerbotsMgr::instance().GetPlayerbotAI(player) == nullptr)
+                {
+                    uint8 tier = BotAffinityMgr::GetTier(
+                        sBotAffinityMgr.GetAffinity(player->GetGUID().GetCounter(), bot->GetGUID().GetCounter()));
+                    if (tier == 3)
+                        probeValue -= 4.0f;
+                    else if (tier == 4)
+                        probeValue -= 8.0f;
+                }
                 probe(probeValue, player);
             }
         }

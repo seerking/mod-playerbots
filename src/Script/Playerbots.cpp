@@ -6,6 +6,7 @@
 
 #include "Playerbots.h"
 #include "BattleGroundTactics.h"
+#include "BotAffinityMgr.h"
 #include "BattlefieldScript.h"
 #include "Channel.h"
 #include "CheckMountStateAction.h"
@@ -190,6 +191,83 @@ public:
     {
         GuildTaskMgr::instance().CheckKillTask(player, killed);
         StoreLootAction::HandOffKeyClaim(killed);
+
+        if (!sPlayerbotAIConfig.AffinityEnable || !player || !killed)
+            return;
+        if (PlayerbotsMgr::instance().GetPlayerbotAI(player) != nullptr)
+            return;
+
+        Group* group = player->GetGroup();
+        if (!group)
+            return;
+
+        bool isBoss = killed->isWorldBoss() || killed->IsDungeonBoss() ||
+                      (killed->GetCreatureTemplate() &&
+                       killed->GetCreatureTemplate()->rank >= CREATURE_ELITE_RAREELITE);
+        int32 delta = isBoss ? 15 : 1;
+        uint32 memoryBit = isBoss ? 1u : 0u;
+        std::string eventTag = isBoss ? "boss_kill" : "kill";
+        uint32 playerGuid = player->GetGUID().GetCounter();
+        uint32 nowSec = static_cast<uint32>(GameTime::GetGameTime().count());
+
+        uint32 speakers = 0;
+        for (GroupReference* ref = group->GetFirstMember(); ref != nullptr; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || member == player || !member->IsAlive())
+                continue;
+
+            PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(member);
+            if (!botAI)
+                continue;
+
+            uint32 botGuid = member->GetGUID().GetCounter();
+            sBotAffinityMgr.AddAffinity(playerGuid, botGuid, delta, eventTag, memoryBit, isBoss);
+
+            uint8 tier = BotAffinityMgr::GetTier(sBotAffinityMgr.GetAffinity(playerGuid, botGuid));
+            uint8 faction = member->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+            std::map<std::string, std::string> vars = {
+                {"player", player->GetName()},
+                {"bot", member->GetName()},
+                {"target", killed->GetName()},
+            };
+
+            if (isBoss && speakers < 2 && sBotAffinityMgr.CanBotSpeak(botGuid, nowSec) &&
+                (speakers == 0 || urand(0, 100) < 50))
+            {
+                std::string line = sBotAffinityMgr.RenderLine("boss_kill", tier, member->getClass(), faction, vars);
+                if (!line.empty())
+                {
+                    botAI->TellMaster(line);
+                    sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
+                    ++speakers;
+                }
+            }
+
+            BotAffinityGift gift;
+            if (isBoss && sBotAffinityMgr.TryPickGift(playerGuid, botGuid, nowSec, gift))
+            {
+                if (gift.moneyCopper > 0)
+                    player->ModifyMoney(gift.moneyCopper);
+                if (gift.itemEntry > 0 && gift.itemCount > 0)
+                {
+                    ItemPosCountVec dest;
+                    if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, gift.itemEntry, gift.itemCount) ==
+                        EQUIP_ERR_OK)
+                    {
+                        player->AddItem(gift.itemEntry, gift.itemCount);
+                    }
+                    else
+                    {
+                        player->ModifyMoney(50000);
+                    }
+                }
+                std::string giftLine =
+                    sBotAffinityMgr.RenderLine("gift_give", tier, member->getClass(), faction, vars);
+                if (!giftLine.empty())
+                    botAI->TellMaster(giftLine);
+            }
+        }
     }
 
     void OnPlayerBeforePetitionSign(Player* player, ObjectGuid /*petitionGuid*/, bool& alreadySignedByAccount) override

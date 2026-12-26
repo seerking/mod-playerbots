@@ -733,6 +733,30 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
         filtered = filtered.substr(sPlayerbotAIConfig.CommandPrefix.size());
     }
 
+    if (sPlayerbotAIConfig.AffinityEnable &&
+        (filtered == "好感度" || filtered == "affinity") &&
+        (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER || type == CHAT_MSG_RAID ||
+         type == CHAT_MSG_RAID_LEADER || type == CHAT_MSG_WHISPER))
+    {
+        uint32 playerGuid = fromPlayer.GetGUID().GetCounter();
+        uint32 botGuid = bot->GetGUID().GetCounter();
+        BotAffinityEntry entry = sBotAffinityMgr.GetEntry(playerGuid, botGuid);
+        uint8 tier = BotAffinityMgr::GetTier(entry.affinity);
+        uint8 faction = bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+        std::map<std::string, std::string> vars = {
+            {"player", fromPlayer.GetName()},
+            {"bot", bot->GetName()},
+            {"affinity", std::to_string(entry.affinity)},
+            {"tier", BotAffinityMgr::GetTierName(tier)},
+        };
+        std::string reply = sBotAffinityMgr.RenderLine("affinity_query", tier, bot->getClass(), faction, vars);
+        if (reply.empty())
+            reply = "当前关系【" + std::string(BotAffinityMgr::GetTierName(tier)) + "】(" +
+                    std::to_string(entry.affinity) + ")";
+        TellMaster(reply);
+        return;
+    }
+
     if (chatMap.empty())
     {
         chatMap["#w "] = CHAT_MSG_WHISPER;
