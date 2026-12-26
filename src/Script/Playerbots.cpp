@@ -9,6 +9,7 @@
 #include "BotAffinityMgr.h"
 #include "BattlefieldScript.h"
 #include "Channel.h"
+#include "ChannelMgr.h"
 #include "CheckMountStateAction.h"
 #include "Config.h"
 #include "BuiltInConfig.h"
@@ -33,6 +34,8 @@
 #include "SessionScript.h"
 #include "WorldScript.h"
 #include "cmath"
+#include <algorithm>
+#include <cctype>
 
 class PlayerbotsDatabaseScript : public DatabaseScript
 {
@@ -824,7 +827,88 @@ public:
         sRandomPlayerbotMgr.UpdateSessions();  // Per-bot packet queues, world thread only
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
+        UpdateAmbientChatter(diff);
     }
+
+private:
+    // Ambient chatter: every HumanizeChat.WorldChannelCooldownSec..+45s pick one
+    // random online bot to say a city_idle/greeting line in zhCN general or the
+    // world channel, so channels are not silent between broadcast events.
+    void UpdateAmbientChatter(uint32 diff)
+    {
+        if (!sPlayerbotAIConfig.HumanizeChatEnable || !sPlayerbotAIConfig.HumanizeChatWorldChannelEnable)
+            return;
+
+        _chatterTimer += diff;
+        if (_chatterTimer < _chatterIntervalMs)
+            return;
+        _chatterTimer = 0;
+        uint32 const baseSec = std::max<uint32>(30, sPlayerbotAIConfig.HumanizeChatWorldChannelCooldownSec);
+        _chatterIntervalMs = urand(baseSec, baseSec + 45) * 1000;
+
+        PlayerBotMap bots = sRandomPlayerbotMgr.GetAllBots();
+        if (bots.empty())
+            return;
+
+        auto it = bots.begin();
+        std::advance(it, urand(0, static_cast<uint32>(bots.size()) - 1));
+        for (uint32 tries = 0; tries < 20; ++tries, ++it)
+        {
+            if (it == bots.end())
+                it = bots.begin();
+            Player* bot = it->second;
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->GetLevel() < 10)
+                continue;
+            PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+            if (!botAI)
+                continue;
+            uint32 botGuid = bot->GetGUID().GetCounter();
+            uint32 nowSec = static_cast<uint32>(GameTime::GetGameTime().count());
+            if (!sBotAffinityMgr.CanBotSpeak(botGuid, nowSec))
+                continue;
+
+            static char const* const kScenes[2] = {"city_idle", "greeting"};
+            uint8 faction = bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+            std::map<std::string, std::string> vars = {{"bot", bot->GetName()}};
+            std::string line = sBotAffinityMgr.RenderLine(kScenes[urand(0, 1)], static_cast<uint8>(urand(1, 2)),
+                                                          bot->getClass(), faction, vars);
+            if (line.empty())
+                continue;
+
+            bool said = false;
+            if (urand(0, 1) == 0)
+            {
+                // Custom world channel (joined as "World" / "world").
+                if (ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId()))
+                {
+                    for (auto const& [key, channel] : cMgr->GetChannels())
+                    {
+                        if (!channel)
+                            continue;
+                        std::string name = channel->GetName();
+                        std::transform(name.begin(), name.end(), name.begin(),
+                                       [](unsigned char c) { return std::tolower(c); });
+                        if (name == "world")
+                        {
+                            channel->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
+                            said = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!said)
+                said = botAI->SayToChannel(line, ChatChannelId::GENERAL);
+            if (said)
+            {
+                sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
+                return;
+            }
+        }
+    }
+
+    uint32 _chatterTimer = 0;
+    uint32 _chatterIntervalMs = 60000;
 
     // Runs before the sessions are kicked on server shutdown
     void OnShutdown() override

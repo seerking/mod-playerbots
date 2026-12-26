@@ -754,7 +754,15 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
         if (reply.empty())
             reply = "当前关系【" + std::string(BotAffinityMgr::GetTierName(tier)) + "】(" +
                     std::to_string(entry.affinity) + ")";
-        TellMaster(reply);
+        // Reply in the same channel the query came from; TellMaster() whispers
+        // only the bot's master and silently drops when master is unset
+        // (random/Muster bots), which made party queries look unanswered.
+        if (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER)
+            SayToParty(reply);
+        else if (type == CHAT_MSG_RAID || type == CHAT_MSG_RAID_LEADER)
+            SayToRaid(reply);
+        else
+            Whisper(reply, fromPlayer.GetName());
         return;
     }
 
@@ -1082,6 +1090,8 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
         unsecuredCommands.insert("lfg");
         unsecuredCommands.insert("pvp stats");
         unsecuredCommands.insert("rpg status");
+        unsecuredCommands.insert("好感度");
+        unsecuredCommands.insert("affinity");
     }
 
     for (std::set<std::string>::iterator i = unsecuredCommands.begin(); i != unsecuredCommands.end(); ++i)
