@@ -703,6 +703,9 @@ void PlayerbotAI::HandleCommands()
             continue;
         }
 
+        if (master && owner == master)
+            whispers["\x01mastercmd"] = time(nullptr);
+
         std::string const& command = it->GetCommand();
         if (command.empty())
         {
@@ -726,6 +729,9 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
 {
     if (!bot)
         return;
+
+    if (master && &fromPlayer == master)
+        whispers["\x01mastercmd"] = time(nullptr);
 
     std::string filtered = text;
 
@@ -1136,6 +1142,9 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
 
 void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
 {
+    if (master && fromPlayer == master)
+        whispers["\x01mastercmd"] = time(nullptr);
+
     if (!GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, fromPlayer))
         return;
 
@@ -3342,6 +3351,20 @@ bool PlayerbotAI::IsTellAllowed(PlayerbotSecurityLevel securityLevel)
 
     if (!GetSecurity()->CheckLevelFor(securityLevel, true, master))
         return false;
+
+    // Status reports to a real-player master only while bot and master share
+    // the same group (party or raid; raid subgroups share one Group object).
+    // After disband/leave/kick the master link can survive (alt/addclass bots
+    // keep following ungrouped), and autonomous reports (quest accepted,
+    // potion used, ...) must not whisper the former master. Direct replies
+    // to a recent master command are still allowed.
+    if (!GET_PLAYERBOT_AI(master) && !IsSelfBot(master))
+    {
+        Group* botGroup = bot->GetGroup();
+        bool const sameGroup = botGroup && master->GetGroup() == botGroup;
+        if (!sameGroup && time(nullptr) - whispers["\x01mastercmd"] > 15)
+            return false;
+    }
 
     if (sPlayerbotAIConfig.WhisperDistance && !bot->GetGroup() && sRandomPlayerbotMgr.IsRandomBot(bot) &&
         !master->CanBeGameMaster() &&
