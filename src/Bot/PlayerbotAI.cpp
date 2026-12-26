@@ -38,6 +38,8 @@
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotGuildMgr.h"
 #include "PlayerbotMgr.h"
+#include "PlayerbotOperations.h"
+#include "PlayerbotWorldThreadProcessor.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PositionValue.h"
@@ -77,6 +79,9 @@ constexpr uint32 VEHICLE_FLAG_FIXED_POSITION = 0x00200000;
 // Used to release addclass/alt bots after disband/leave/kick without breaking
 // bots that were deliberately summoned to follow while ungrouped.
 std::map<uint64, uint64> lastGroupedMaster;
+// Last time a disband logout was queued per bot, to avoid queueing one
+// every AI tick while the world thread has not executed it yet.
+std::map<uint64, time_t> disbandLogoutQueuedAt;
 }
 
 std::vector<std::string> PlayerbotAI::dispel_whitelist = {
@@ -517,26 +522,9 @@ void PlayerbotAI::UpdateAIGroupMaster()
     Group* group = bot->GetGroup();
 
     if (master && group && master->GetGroup() == group && !GET_PLAYERBOT_AI(master))
-        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetRawValue();
-
-    // Bot not in a group: release a real-player master when the bot is a
-    // random bot, or when bot and master used to share a party/raid that has
-    // since disbanded (or the bot was kicked / master left). Without this,
-    // addclass/alt bots kept their master and follow strategy after disband
-    // and trailed the player indefinitely. Bots summoned to follow while
-    // never grouped keep their master.
-    if (!group)
     {
-        if (master && !GET_PLAYERBOT_AI(master) &&
-            (sRandomPlayerbotMgr.IsRandomBot(bot) ||
-             lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetRawValue()))
-        {
-            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
-            SetMaster(nullptr);
-            Reset(true);
-            ResetStrategies();
-        }
-        return;
+        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetRawValue();
+        disbandLogoutQueuedAt.erase(bot->GetGUID().GetRawValue());
     }
 
     // Bot in BG, but master no longer part of a group: release master
@@ -544,36 +532,82 @@ void PlayerbotAI::UpdateAIGroupMaster()
     if (bot->InBattleground() && sRandomPlayerbotMgr.IsRandomBot(bot) && master && !master->GetGroup())
         SetMaster(nullptr);
 
-    // Master (real player) left the group while bots remain grouped together:
-    // release master and stop following, otherwise bots keep following a
-    // player who is no longer in their group and stay locked in a bot-only
-    // group that blocks future invites.
-    if (master && sRandomPlayerbotMgr.IsRandomBot(bot) && !GET_PLAYERBOT_AI(master) &&
-        master->GetGroup() != group)
+    // Real-player master is no longer in the bot's party/raid: the group
+    // disbanded, the master left, or the bot was kicked/removed. Former
+    // party members log out instead of standing around idle (random bots
+    // are replenished by the random bot manager; alts can be re-summoned).
+    // Bots summoned to follow while never grouped keep their master, and
+    // bot-only groups that never had a real-player master are untouched
+    // because this only triggers off a real-player master link.
+    if (master && !GET_PLAYERBOT_AI(master) && !bot->InBattleground() &&
+        (!group || master->GetGroup() != group))
     {
-        lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
-        SetMaster(nullptr);
-        Reset(true);
-        ResetStrategies();
-        return;
+        bool const wasGroupedWithMaster =
+            lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetRawValue();
+        bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
+
+        // Another real player is still in the bot's group: just release the
+        // old master and let FindNewMaster below pick the remaining one.
+        bool groupHasRealPlayer = false;
+        if (group)
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (member && member != bot && IsRealPlayer(member))
+                {
+                    groupHasRealPlayer = true;
+                    break;
+                }
+            }
+        }
+        if (groupHasRealPlayer)
+        {
+            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
+            SetMaster(nullptr);
+            Reset(true);
+            ResetStrategies();
+        }
+        else if (wasGroupedWithMaster ||
+                 (group && (isRandomBot || !sPlayerbotAIConfig.KeepAltsInGroup)))
+        {
+            // Alt bots kept in group by config stay; everyone else logs out.
+            if (!isRandomBot && group && sPlayerbotAIConfig.KeepAltsInGroup)
+                return;
+
+            // Delay logout until out of combat; master/lastGroupedMaster are
+            // kept so this re-triggers on the first tick after combat ends.
+            if (bot->IsInCombat())
+                return;
+
+            time_t const now = time(nullptr);
+            time_t& queuedAt = disbandLogoutQueuedAt[bot->GetGUID().GetRawValue()];
+            if (now - queuedAt >= 5)
+            {
+                queuedAt = now;
+                if (!isRandomBot && group)
+                    LeaveOrDisbandGroup();
+                PlayerbotWorldThreadProcessor::instance().QueueOperation(
+                    std::make_unique<BotGroupDisbandLogoutOperation>(bot->GetGUID(), master->GetGUID()));
+            }
+            return;
+        }
+        else if (!group && isRandomBot)
+        {
+            // Random bot with a real-player master but never grouped with
+            // them: release the master as before, do not log out.
+            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
+            SetMaster(nullptr);
+            Reset(true);
+            ResetStrategies();
+            return;
+        }
+        else if (!group)
+            return;
     }
 
-    // Alt bots: when the real-player master leaves the group and
-    // KeepAltsInGroup is off, disband the leftover bot-only group and
-    // stop following. Otherwise alts keep following a master who is no
-    // longer grouped with them, and the stale group blocks the next
-    // Muster invite (party ends up one short).
-    if (master && !sRandomPlayerbotMgr.IsRandomBot(bot) && !GET_PLAYERBOT_AI(master) &&
-        !sPlayerbotAIConfig.KeepAltsInGroup && !bot->InBattleground() &&
-        master->GetGroup() != group)
-    {
-        LeaveOrDisbandGroup();
-        lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
-        SetMaster(nullptr);
-        Reset(true);
-        ResetStrategies();
+    if (!group)
         return;
-    }
 
     PlayerbotAI* masterBotAI = nullptr;
     if (master)
