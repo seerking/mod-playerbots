@@ -246,8 +246,13 @@ void BotAffinityMgr::AddAffinity(uint32 playerGuid, uint32 botGuid, int32 delta,
     if (!shouldFlush)
         return;
 
-    std::string escapedEvent = updated.lastEvent;
-    PlayerbotsDatabase.EscapeString(escapedEvent);
+    std::string escapedEvent;
+    escapedEvent.reserve(updated.lastEvent.size());
+    for (unsigned char c : updated.lastEvent)
+    {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')
+            escapedEvent.push_back(static_cast<char>(c));
+    }
     PlayerbotsDatabase.Execute(
         "INSERT INTO `bot_affinity` (`player_guid`, `bot_guid`, `affinity`, `memory_flags`, `last_event`, "
         "`last_gift_time`, `updated_at`) VALUES ({}, {}, {}, {}, '{}', {}, {}) "
