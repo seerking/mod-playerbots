@@ -823,7 +823,7 @@ bool PlayerbotAIConfig::Initialize()
     PlayerbotTextMgr::instance().LoadBotTexts();
     PlayerbotTextMgr::instance().LoadBotTextChance();
     if (AffinityEnable || HumanizeChatEnable)
-        sBotAffinityMgr.LoadAll();
+        BotAffinityMgr::instance().LoadAll();
     PlayerbotFactory::Init();
 
     AiObjectContext::BuildAllSharedContexts();
