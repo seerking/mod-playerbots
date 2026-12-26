@@ -721,6 +721,24 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
             if (new_channel)
                 new_channel->JoinChannel(bot, "");
         }
+
+        // Also join the zhCN client channel names; server DBC is enUS-only,
+        // so without this zhCN players never see bot general/trade chat.
+        std::string const zh_zone = PlayerbotAI::GetZhZoneName(current_zone->ID);
+        auto joinZh = [&](std::string const& name, ChatChannelId id)
+        {
+            if (Channel* ch = cMgr->GetJoinChannel(name, id))
+                ch->JoinChannel(bot, "");
+        };
+        if (!zh_zone.empty())
+        {
+            joinZh("综合 - " + zh_zone, ChatChannelId::GENERAL);
+            joinZh("本地防务 - " + zh_zone, ChatChannelId::LOCAL_DEFENSE);
+        }
+        joinZh("交易 - 城市", ChatChannelId::TRADE);
+        joinZh("公会招募 - 城市", ChatChannelId::GUILD_RECRUITMENT);
+        joinZh("寻求组队", ChatChannelId::LOOKING_FOR_GROUP);
+        joinZh("世界防务", ChatChannelId::WORLD_DEFENSE);
     }
 }
 

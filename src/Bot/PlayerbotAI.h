@@ -479,6 +479,7 @@ public:
     AreaTableEntry const* GetCurrentArea();
     AreaTableEntry const* GetCurrentZone();
     static std::string GetLocalizedAreaName(AreaTableEntry const* entry);
+    static std::string GetZhZoneName(uint32 zoneId);
     static std::string GetLocalizedCreatureName(uint32 entry);
     static std::string GetLocalizedGameObjectName(uint32 entry);
     static constexpr size_t MAX_CHAT_MESSAGE_BYTES = 255;
