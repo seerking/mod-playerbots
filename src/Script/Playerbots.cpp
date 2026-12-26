@@ -36,7 +36,12 @@
 #include "WorldSessionMgr.h"
 #include "cmath"
 #include <algorithm>
+
 #include <cctype>
+
+// TopicChat: pending replies to real players speaking in channels.
+struct TopicPendingReply { std::string playerName; uint8 teamId; uint8 kind; uint32 delayMs; };
+static std::vector<TopicPendingReply> g_topicPendingReplies;
 
 class PlayerbotsDatabaseScript : public DatabaseScript
 {
@@ -544,6 +549,16 @@ public:
 
     bool OnPlayerCanUseChat(Player* player, uint32 type, uint32 lang, std::string& msg, Player* receiver) override
     {
+        if (type == CHAT_MSG_CHANNEL && lang != LANG_ADDON && player && !GET_PLAYERBOT_AI(player) &&
+            sConfigMgr->GetOption<bool>("Playerbots.TopicChat.Enable", true))
+        {
+            uint8 kind = 0;
+            if (msg.find("组队") != std::string::npos || msg.find("副本") != std::string::npos) kind = 1;
+            else if (msg.find("求带") != std::string::npos || msg.find("带我") != std::string::npos) kind = 2;
+            else if (msg.find("治疗") != std::string::npos || msg.find("奶妈") != std::string::npos) kind = 3;
+            if (kind && g_topicPendingReplies.size() < 4 && urand(0, 1) == 0)
+                g_topicPendingReplies.push_back({player->GetName(), static_cast<uint8>(player->GetTeamId()), kind, urand(4000, 12000)});
+        }
         if (type != CHAT_MSG_WHISPER || lang == LANG_ADDON)
         {
             return true;
@@ -829,6 +844,7 @@ public:
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
         UpdateAmbientChatter(diff);
+        UpdateTopicChat(diff);
     }
 
 private:
@@ -839,6 +855,8 @@ private:
     {
         if (!sPlayerbotAIConfig.HumanizeChatEnable || !sPlayerbotAIConfig.HumanizeChatWorldChannelEnable)
             return;
+        if (_convActive)
+            return;  // topic conversation owns the world channel
 
         _chatterTimer += diff;
         if (_chatterTimer < _chatterIntervalMs)
@@ -892,6 +910,9 @@ private:
                                                           bot->getClass(), faction, vars);
             if (line.empty())
                 continue;
+            // Skip lines where the bot says its own name.
+            if (line.find(bot->GetName()) != std::string::npos)
+                continue;
 
             ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId());
             if (!cMgr)
@@ -935,6 +956,304 @@ private:
         }
         LOG_INFO("playerbots", "AmbientChatter: no eligible bot this round (bots={})", bots.size());
     }
+
+
+    // ---- TopicChat: multi-bot topic conversations in the world channel ----
+    struct TopicLine { std::string role; std::string line; };
+    struct Topic { uint32 id = 0; std::string title; uint32 depth = 0; std::vector<TopicLine> lines; };
+
+    void LoadTopics()
+    {
+        _topics.clear();
+        _digressLines.clear();
+        _closerLines.clear();
+        QueryResult tr = PlayerbotsDatabase.Query(
+            "SELECT `id`, `title`, `depth` FROM `bot_topic` WHERE `enabled` = 1 AND `expire_date` >= CURDATE()");
+        if (tr)
+        {
+            do
+            {
+                Field* f = tr->Fetch();
+                Topic t; t.id = f[0].Get<uint32>(); t.title = f[1].Get<std::string>(); t.depth = f[2].Get<uint32>();
+                _topics.push_back(std::move(t));
+            } while (tr->NextRow());
+        }
+        QueryResult lr = PlayerbotsDatabase.Query(
+            "SELECT `topic_id`, `role`, `line` FROM `bot_topic_line` ORDER BY `topic_id`, `seq`");
+        if (lr)
+        {
+            do
+            {
+                Field* f = lr->Fetch();
+                uint32 tid = f[0].Get<uint32>();
+                std::string role = f[1].Get<std::string>();
+                std::string line = f[2].Get<std::string>();
+                if (tid == 0)
+                {
+                    if (role == "closer") _closerLines.push_back(line);
+                    else _digressLines.push_back(line);
+                    continue;
+                }
+                for (auto& t : _topics)
+                    if (t.id == tid) { t.lines.push_back({role, line}); break; }
+            } while (lr->NextRow());
+        }
+        uint32 deepCount = 0; for (auto const& t : _topics) if (t.depth > 0) ++deepCount;
+        LOG_INFO("playerbots", "TopicChat: loaded {} topics ({} deep), {} digress lines", _topics.size(), deepCount, _digressLines.size());
+    }
+
+    Player* PickTopicBot(uint8 teamId, std::vector<uint32> const& exclude)
+    {
+        PlayerBotMap bots = sRandomPlayerbotMgr.GetAllBots();
+        if (bots.empty()) return nullptr;
+        auto it = bots.begin();
+        std::advance(it, urand(0, static_cast<uint32>(bots.size()) - 1));
+        for (uint32 tries = 0; tries < 80; ++tries, ++it)
+        {
+            if (it == bots.end()) it = bots.begin();
+            Player* bot = it->second;
+            if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat() || bot->GetLevel() < 10)
+                continue;
+            if (static_cast<uint8>(bot->GetTeamId()) != teamId)
+                continue;
+            uint32 guid = bot->GetGUID().GetCounter();
+            if (std::find(exclude.begin(), exclude.end(), guid) != exclude.end())
+                continue;
+            return bot;
+        }
+        return nullptr;
+    }
+
+    bool SayWorld(Player* bot, std::string const& line)
+    {
+        ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId());
+        if (!cMgr) return false;
+        Channel* world = cMgr->GetJoinChannel("World", ChatChannelId(0));
+        if (!world) return false;
+        world->JoinChannel(bot, "");
+        world->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
+        return true;
+    }
+
+    static std::string ReplaceAll(std::string s, std::string const& from, std::string const& to)
+    {
+        size_t pos = 0;
+        while ((pos = s.find(from, pos)) != std::string::npos)
+        {
+            s.replace(pos, from.size(), to);
+            pos += to.size();
+        }
+        return s;
+    }
+
+    void StartConversation()
+    {
+        if (_topics.empty()) return;
+        uint32 idx = urand(0, static_cast<uint32>(_topics.size()) - 1);
+        if (_topics.size() > 1 && idx == _lastTopicIdx)
+            idx = (idx + 1) % _topics.size();
+        _lastTopicIdx = idx;
+        _convTeam = urand(0, 1) ? static_cast<uint8>(TEAM_ALLIANCE) : static_cast<uint8>(TEAM_HORDE);
+        _convDeep = _topics[idx].depth > 0;
+        _convBots.clear();
+        for (int i = 0, want = _convDeep ? 4 : 3; i < want; ++i)
+        {
+            Player* bot = PickTopicBot(_convTeam, _convBots);
+            if (bot) _convBots.push_back(bot->GetGUID().GetCounter());
+        }
+        if (_convBots.size() < 2) return;
+        _convActive = true;
+        _convSaid = 0;
+        // No-repeat: cap length by unique lines available (opener + replies
+        // + digress slots + closer), so a conversation never replays lines.
+        uint32 replyCount = 0;
+        for (auto const& tl : _topics[idx].lines)
+            if (tl.role == "reply" || tl.role == "clash") ++replyCount;
+        uint32 digressSlots = std::min<uint32>(static_cast<uint32>(_digressLines.size()), replyCount / 3 + 1);
+        uint32 capacity = 1 + replyCount + digressSlots + 1;
+        _convTotal = std::min(_convDeep ? urand(60, 100) : urand(32, 44), capacity);
+        _convReplyIdx = 0;
+        _convReplyOrder.clear();
+        _convDigressIdx = 0;
+        _convDigressOrder.clear();
+        _convLastReply.clear();
+        _convTimer = 0;
+        _convIntervalMs = 1000;
+        _convPrevSpeaker.clear();
+        LOG_INFO("playerbots", "TopicChat: start topic='{}' deep={} bots={} total={}", _topics[idx].title, _convDeep ? 1 : 0, _convBots.size(), _convTotal);
+    }
+
+    void UpdateTopicChat(uint32 diff)
+    {
+        if (!sConfigMgr->GetOption<bool>("Playerbots.TopicChat.Enable", true))
+            return;
+
+        _topicReloadTimer += diff;
+        if (_topics.empty() || _topicReloadTimer >= 600000)
+        {
+            _topicReloadTimer = 0;
+            LoadTopics();
+        }
+
+        // Replies to real players.
+        for (auto& pr : g_topicPendingReplies)
+        {
+            if (pr.delayMs > diff) { pr.delayMs -= diff; continue; }
+            pr.delayMs = 0;
+            Player* bot = PickTopicBot(pr.teamId, {});
+            if (!bot) continue;
+            static char const* const kReplies[4][3] = {
+                {"", "", ""},
+                {"组队算我一个，什么本？", "我来，刚打完手头这个", "组我组我，装备还行"},
+                {"来来来，我带你", "跟上我，包过", "我小号正好要刷，一起"},
+                {"奶妈在此，组我", "治疗来了，稳的", "我切治疗天赋等我一下"}};
+            std::string line = kReplies[pr.kind][urand(0, 2)];
+            if (SayWorld(bot, line))
+                LOG_INFO("playerbots", "TopicChat: humanReply bot={} to={} line={}", bot->GetName(), pr.playerName, line);
+        }
+        g_topicPendingReplies.erase(std::remove_if(g_topicPendingReplies.begin(), g_topicPendingReplies.end(),
+            [](TopicPendingReply const& pr) { return pr.delayMs == 0; }), g_topicPendingReplies.end());
+
+        if (!_convActive)
+        {
+            _nextConvTimer += diff;
+            uint32 gapMs = sConfigMgr->GetOption<uint32>("Playerbots.TopicChat.GapSec", 180) * 1000;
+            if (_nextConvTimer >= gapMs)
+            {
+                _nextConvTimer = 0;
+                StartConversation();
+            }
+            return;
+        }
+
+        _convTimer += diff;
+        if (_convTimer < _convIntervalMs)
+            return;
+        _convTimer = 0;
+        uint32 minSec = sConfigMgr->GetOption<uint32>("Playerbots.TopicChat.MinIntervalSec", 8);
+        uint32 maxSec = std::max(minSec, sConfigMgr->GetOption<uint32>("Playerbots.TopicChat.MaxIntervalSec", 25));
+        if (_convDeep) maxSec = std::min(maxSec, sConfigMgr->GetOption<uint32>("Playerbots.TopicChat.DeepMaxIntervalSec", 18));
+        _convIntervalMs = urand(minSec, maxSec) * 1000;
+
+        Topic const& topic = _topics[_lastTopicIdx];
+        // Rotate speakers, avoid same bot twice in a row.
+        uint32 guid = _convBots[urand(0, static_cast<uint32>(_convBots.size()) - 1)];
+        if (guid == _convLastGuid && _convBots.size() > 1)
+            guid = _convBots[(std::find(_convBots.begin(), _convBots.end(), guid) - _convBots.begin() + 1) % _convBots.size()];
+        Player* bot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(guid));
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        {
+            Player* repl = PickTopicBot(_convTeam, _convBots);
+            if (!repl) { _convActive = false; return; }
+            std::replace(_convBots.begin(), _convBots.end(), guid, repl->GetGUID().GetCounter());
+            bot = repl;
+            guid = bot->GetGUID().GetCounter();
+        }
+
+        std::string line;
+        if (_convSaid == 0)
+        {
+            for (auto const& tl : topic.lines)
+                if (tl.role == "opener") { line = tl.line; break; }
+        }
+        else if (_convSaid + 1 >= _convTotal && !_closerLines.empty())
+        {
+            line = _closerLines[urand(0, static_cast<uint32>(_closerLines.size()) - 1)];
+        }
+        else
+        {
+            // No-repeat pools: each reply/digress line used at most once
+            // per conversation; when both run out, close the topic.
+            std::vector<std::string> replies;
+            for (auto const& tl : topic.lines)
+                if (tl.role == "reply" || tl.role == "clash") replies.push_back(tl.line);
+            if (_convReplyOrder.size() != replies.size())
+            {
+                _convReplyOrder.resize(replies.size());
+                for (size_t i = 0; i < replies.size(); ++i) _convReplyOrder[i] = static_cast<uint32>(i);
+                for (size_t i = replies.size(); i > 1; --i)
+                    std::swap(_convReplyOrder[i - 1], _convReplyOrder[urand(0, static_cast<uint32>(i) - 1)]);
+            }
+            if (_convDigressOrder.size() != _digressLines.size())
+            {
+                _convDigressOrder.resize(_digressLines.size());
+                for (size_t i = 0; i < _digressLines.size(); ++i) _convDigressOrder[i] = static_cast<uint32>(i);
+                for (size_t i = _digressLines.size(); i > 1; --i)
+                    std::swap(_convDigressOrder[i - 1], _convDigressOrder[urand(0, static_cast<uint32>(i) - 1)]);
+            }
+            bool wantDigress = (_convSaid % 4 == 3);
+            bool hasReply = _convReplyIdx < _convReplyOrder.size();
+            bool hasDigress = _convDigressIdx < _convDigressOrder.size();
+            if (wantDigress && hasDigress)
+                line = _digressLines[_convDigressOrder[_convDigressIdx++]];
+            else if (hasReply)
+            {
+                line = replies[_convReplyOrder[_convReplyIdx++]];
+                _convLastReply = line;
+            }
+            else if (hasDigress)
+                line = _digressLines[_convDigressOrder[_convDigressIdx++]];
+            else if (!_closerLines.empty())
+            {
+                line = _closerLines[urand(0, static_cast<uint32>(_closerLines.size()) - 1)];
+                _convTotal = _convSaid + 1;
+            }
+        }
+        if (line.empty()) { _convActive = false; return; }
+        line = ReplaceAll(line, "{topic}", topic.title);
+        line = ReplaceAll(line, "{prev}", _convPrevSpeaker.empty() ? std::string("楼上") : _convPrevSpeaker);
+        line = ReplaceAll(line, "{bot}", bot->GetName());
+        // Skip lines where the bot says its own name; move on quickly.
+        if (line.find(bot->GetName()) != std::string::npos)
+        {
+            LOG_INFO("playerbots", "TopicChat: skip self-name line bot={} line={}", bot->GetName(), line);
+            ++_convSaid;
+            _convIntervalMs = 1000;
+            if (_convSaid >= _convTotal)
+            {
+                _convActive = false;
+                _nextConvTimer = 0;
+                LOG_INFO("playerbots", "TopicChat: end topic='{}'", topic.title);
+            }
+            return;
+        }
+
+        if (SayWorld(bot, line))
+        {
+            ++_convSaid;
+            _convLastGuid = guid;
+            _convPrevSpeaker = bot->GetName();
+            LOG_INFO("playerbots", "TopicChat: topic='{}' bot={} n={}/{} line={}", topic.title, bot->GetName(), _convSaid, _convTotal, line);
+        }
+        if (_convSaid >= _convTotal)
+        {
+            _convActive = false;
+            _nextConvTimer = 0;
+            LOG_INFO("playerbots", "TopicChat: end topic='{}'", topic.title);
+        }
+    }
+
+    std::vector<Topic> _topics;
+    std::vector<std::string> _digressLines;
+    std::vector<std::string> _closerLines;
+    uint32 _topicReloadTimer = 600000;
+    uint32 _lastTopicIdx = UINT32_MAX;
+    bool _convActive = false;
+    bool _convDeep = false;
+    std::vector<uint32> _convReplyOrder;
+    std::string _convLastReply;
+    uint8 _convTeam = 0;
+    std::vector<uint32> _convBots;
+    uint32 _convSaid = 0;
+    uint32 _convTotal = 0;
+    uint32 _convReplyIdx = 0;
+    std::vector<uint32> _convDigressOrder;
+    uint32 _convDigressIdx = 0;
+    uint32 _convTimer = 0;
+    uint32 _convIntervalMs = 1000;
+    uint32 _convLastGuid = 0;
+    std::string _convPrevSpeaker;
+    uint32 _nextConvTimer = 840000;  // first conversation ~1 min after start
 
     uint32 _chatterTimer = 0;
     uint32 _chatterIntervalMs = 60000;

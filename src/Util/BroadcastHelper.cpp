@@ -613,7 +613,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_max_level", placeholders),
-            { {TO_GUILD, 30}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
     // It's divisible by 10
@@ -623,7 +623,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_10x", placeholders),
-            { {TO_GUILD, 50}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
     else if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceLevelupGeneric)
@@ -631,7 +631,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_generic", placeholders),
-            { {TO_GUILD, 90}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
 
