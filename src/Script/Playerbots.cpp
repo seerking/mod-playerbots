@@ -381,7 +381,7 @@ public:
         }
     }
 
-    void OnPlayerResurrect(Player* player, float /*restore_percent*/, bool /*applySickness*/) override
+    void OnPlayerResurrect(Player* player, float /*restore_percent*/, bool& /*applySickness*/) override
     {
         if (!sPlayerbotAIConfig.AffinityEnable || !player)
             return;
