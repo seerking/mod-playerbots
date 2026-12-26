@@ -1,5 +1,5 @@
 SET NAMES utf8mb4;
-CREATE TABLE IF NOT EXISTS `bot_topic` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `title` VARCHAR(128) NOT NULL, `category` VARCHAR(32) NOT NULL DEFAULT 'general', `created_date` DATE NOT NULL, `expire_date` DATE NOT NULL, `enabled` TINYINT NOT NULL DEFAULT 1, PRIMARY KEY(`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS `bot_topic` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `title` VARCHAR(128) NOT NULL, `category` VARCHAR(32) NOT NULL DEFAULT 'general', `created_date` DATE NOT NULL, `expire_date` DATE NOT NULL, `enabled` TINYINT NOT NULL DEFAULT 1, `depth` TINYINT NOT NULL DEFAULT 0, PRIMARY KEY(`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS `bot_topic_line` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `topic_id` INT UNSIGNED NOT NULL, `seq` INT NOT NULL DEFAULT 0, `role` VARCHAR(16) NOT NULL DEFAULT 'reply', `stance` VARCHAR(16) NOT NULL DEFAULT '', `line` VARCHAR(255) NOT NULL, PRIMARY KEY(`id`), KEY `idx_topic` (`topic_id`,`seq`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 DELETE FROM `bot_topic_line`; DELETE FROM `bot_topic`;
 INSERT INTO `bot_topic` (`id`,`title`,`category`,`created_date`,`expire_date`,`enabled`) VALUES (1,'新版本装备到底肝不肝','general',CURDATE(),DATE_ADD(CURDATE(),INTERVAL 30 DAY),1);
