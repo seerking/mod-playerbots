@@ -452,6 +452,71 @@ private:
     ObjectGuid m_botGuid;
 };
 
+// Logout a bot whose real-player party/raid has disbanded (or who was
+// kicked / left behind when the real player left). Queued from the bot AI
+// update (map thread); executed on the world thread because
+// LogoutPlayerBot deletes the bot Player and PlayerbotAI objects.
+class BotGroupDisbandLogoutOperation : public PlayerbotOperation
+{
+public:
+    BotGroupDisbandLogoutOperation(ObjectGuid botGuid, ObjectGuid masterGuid)
+        : m_botGuid(botGuid), m_masterGuid(masterGuid)
+    {
+    }
+
+    bool Execute() override
+    {
+        Player* bot = ObjectAccessor::FindPlayer(m_botGuid);
+        if (!bot || !PlayerbotsMgr::instance().GetPlayerbotAI(bot))
+            return false;
+
+        // Re-validate at execution time: the bot may have been re-invited
+        // into a real player's group, entered a battleground, or entered
+        // combat since this was queued. Combat is re-queued by the AI tick
+        // once the bot leaves combat.
+        if (bot->InBattleground() || bot->IsInCombat())
+            return false;
+
+        if (Group* group = bot->GetGroup())
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (member && member != bot && IsRealPlayer(member))
+                    return false;
+            }
+        }
+
+        PlayerbotHolder* holder = nullptr;
+        if (Player* master = ObjectAccessor::FindPlayer(m_masterGuid))
+        {
+            if (PlayerbotMgr* mgr = PlayerbotsMgr::instance().GetPlayerbotMgr(master))
+            {
+                if (mgr->GetPlayerBot(m_botGuid))
+                    holder = mgr;
+            }
+        }
+        if (!holder && sRandomPlayerbotMgr.GetPlayerBot(m_botGuid))
+            holder = &sRandomPlayerbotMgr;
+        if (!holder)
+            return false;
+
+        LOG_INFO("playerbots", "Bot {} logging out after real-player group disband", bot->GetName());
+        holder->LogoutPlayerBot(m_botGuid);
+        return true;
+    }
+
+    ObjectGuid GetBotGuid() const override { return m_botGuid; }
+    uint32 GetPriority() const override { return 60; }
+    std::string GetName() const override { return "BotGroupDisbandLogout"; }
+
+    bool IsValid() const override { return ObjectAccessor::FindPlayer(m_botGuid) != nullptr; }
+
+private:
+    ObjectGuid m_botGuid;
+    ObjectGuid m_masterGuid;
+};
+
 // Add player bot operation (for logging in bots from map threads)
 class AddPlayerBotOperation : public PlayerbotOperation
 {

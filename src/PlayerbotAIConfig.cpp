@@ -12,6 +12,7 @@
 #include "PlayerbotFactory.h"
 #include "PlayerbotGuildMgr.h"
 #include "Playerbots.h"
+#include "BotAffinityMgr.h"
 #include "RandomItemMgr.h"
 #include "RandomPlayerbotFactory.h"
 #include "RandomPlayerbotMgr.h"
@@ -430,6 +431,19 @@ bool PlayerbotAIConfig::Initialize()
     LogInGroupOnly = sConfigMgr->GetOption<bool>("Playerbots.LogInGroupOnly", true);
     LogValuesPerTick = sConfigMgr->GetOption<bool>("Playerbots.LogValuesPerTick", false);
     SummonAtInnkeepersEnabled = sConfigMgr->GetOption<bool>("Playerbots.SummonAtInnkeepersEnabled", true);
+    AffinityEnable = sConfigMgr->GetOption<bool>("Playerbots.Affinity.Enable", true);
+    AffinityGiftEnable = sConfigMgr->GetOption<bool>("Playerbots.Affinity.GiftEnable", true);
+    HumanizeChatEnable = sConfigMgr->GetOption<bool>("Playerbots.HumanizeChat.Enable", true);
+    HumanizeChatCooldownSec = sConfigMgr->GetOption<uint32>("Playerbots.HumanizeChat.CooldownSec", 45);
+    HumanizeChatWorldChannelEnable = sConfigMgr->GetOption<bool>("Playerbots.HumanizeChat.WorldChannelEnable", false);
+    HumanizeChatWorldChannelCooldownSec =
+        sConfigMgr->GetOption<uint32>("Playerbots.HumanizeChat.WorldChannelCooldownSec", 90);
+    LlmChatEnable = sConfigMgr->GetOption<bool>("Playerbots.LlmChat.Enable", false);
+    LlmChatEndpoint = sConfigMgr->GetOption<std::string>("Playerbots.LlmChat.Endpoint", "http://127.0.0.1:8088/v1/chat");
+    LlmChatApiKey = sConfigMgr->GetOption<std::string>("Playerbots.LlmChat.ApiKey", "");
+    LlmChatModel = sConfigMgr->GetOption<std::string>("Playerbots.LlmChat.Model", "deepseek-chat");
+    LlmChatTimeoutMs = sConfigMgr->GetOption<uint32>("Playerbots.LlmChat.TimeoutMs", 4000);
+    LlmChatMaxQueueSize = sConfigMgr->GetOption<uint32>("Playerbots.LlmChat.MaxQueueSize", 64);
     RandomBotMinLevel = sConfigMgr->GetOption<int32>("Playerbots.RandomBotMinLevel", 1);
     RandomBotMaxLevel = sConfigMgr->GetOption<int32>("Playerbots.RandomBotMaxLevel", 80);
     if (RandomBotMaxLevel > sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
@@ -809,6 +823,8 @@ bool PlayerbotAIConfig::Initialize()
     sBisListMgr->LoadAll();
     PlayerbotTextMgr::instance().LoadBotTexts();
     PlayerbotTextMgr::instance().LoadBotTextChance();
+    if (AffinityEnable || HumanizeChatEnable)
+        BotAffinityMgr::instance().LoadAll();
     PlayerbotFactory::Init();
 
     AiObjectContext::BuildAllSharedContexts();

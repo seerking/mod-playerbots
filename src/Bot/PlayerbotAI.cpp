@@ -6,6 +6,7 @@
 
 #include "PlayerbotAI.h"
 #include "AiFactory.h"
+#include "BotAffinityMgr.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
 #include "CharacterPackets.h"
@@ -37,6 +38,8 @@
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotGuildMgr.h"
 #include "PlayerbotMgr.h"
+#include "PlayerbotOperations.h"
+#include "PlayerbotWorldThreadProcessor.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PositionValue.h"
@@ -72,6 +75,13 @@ constexpr uint32 SPELL_DK_FROST_PRESENCE = 48263;
 constexpr uint32 SPELL_GRAVITY_LAPSE_TK = 39432;
 constexpr uint32 SPELL_GRAVITY_LAPSE_MGT = 44226;
 constexpr uint32 VEHICLE_FLAG_FIXED_POSITION = 0x00200000;
+// Last real-player master each bot shared a group/raid with (bot guid -> master guid).
+// Used to release addclass/alt bots after disband/leave/kick without breaking
+// bots that were deliberately summoned to follow while ungrouped.
+std::map<uint64, uint64> lastGroupedMaster;
+// Last time a disband logout was queued per bot, to avoid queueing one
+// every AI tick while the world thread has not executed it yet.
+std::map<uint64, time_t> disbandLogoutQueuedAt;
 }
 
 std::vector<std::string> PlayerbotAI::dispel_whitelist = {
@@ -511,22 +521,93 @@ void PlayerbotAI::UpdateAIGroupMaster()
 
     Group* group = bot->GetGroup();
 
-    // If bot is not in group verify that for is RandomBot before clearing  master and resetting.
-    if (!group)
+    if (master && group && master->GetGroup() == group && !GET_PLAYERBOT_AI(master))
     {
-        if (master && sRandomPlayerbotMgr.IsRandomBot(bot))
-        {
-            SetMaster(nullptr);
-            Reset(true);
-            ResetStrategies();
-        }
-        return;
+        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetRawValue();
+        disbandLogoutQueuedAt.erase(bot->GetGUID().GetRawValue());
     }
 
     // Bot in BG, but master no longer part of a group: release master
     // Exclude alt and addclass bots as they rely on current (real player) master, security-wise.
     if (bot->InBattleground() && sRandomPlayerbotMgr.IsRandomBot(bot) && master && !master->GetGroup())
         SetMaster(nullptr);
+
+    // Real-player master is no longer in the bot's party/raid: the group
+    // disbanded, the master left, or the bot was kicked/removed. Former
+    // party members log out instead of standing around idle (random bots
+    // are replenished by the random bot manager; alts can be re-summoned).
+    // Bots summoned to follow while never grouped keep their master, and
+    // bot-only groups that never had a real-player master are untouched
+    // because this only triggers off a real-player master link.
+    if (master && !GET_PLAYERBOT_AI(master) && !bot->InBattleground() &&
+        (!group || master->GetGroup() != group))
+    {
+        bool const wasGroupedWithMaster =
+            lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetRawValue();
+        bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
+
+        // Another real player is still in the bot's group: just release the
+        // old master and let FindNewMaster below pick the remaining one.
+        bool groupHasRealPlayer = false;
+        if (group)
+        {
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            {
+                Player* member = ref->GetSource();
+                if (member && member != bot && IsRealPlayer(member))
+                {
+                    groupHasRealPlayer = true;
+                    break;
+                }
+            }
+        }
+        if (groupHasRealPlayer)
+        {
+            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
+            SetMaster(nullptr);
+            Reset(true);
+            ResetStrategies();
+        }
+        else if (wasGroupedWithMaster ||
+                 (group && (isRandomBot || !sPlayerbotAIConfig.KeepAltsInGroup)))
+        {
+            // Alt bots kept in group by config stay; everyone else logs out.
+            if (!isRandomBot && group && sPlayerbotAIConfig.KeepAltsInGroup)
+                return;
+
+            // Delay logout until out of combat; master/lastGroupedMaster are
+            // kept so this re-triggers on the first tick after combat ends.
+            if (bot->IsInCombat())
+                return;
+
+            time_t const now = time(nullptr);
+            time_t& queuedAt = disbandLogoutQueuedAt[bot->GetGUID().GetRawValue()];
+            if (now - queuedAt >= 5)
+            {
+                queuedAt = now;
+                if (!isRandomBot && group)
+                    LeaveOrDisbandGroup();
+                PlayerbotWorldThreadProcessor::instance().QueueOperation(
+                    std::make_unique<BotGroupDisbandLogoutOperation>(bot->GetGUID(), master->GetGUID()));
+            }
+            return;
+        }
+        else if (!group && isRandomBot)
+        {
+            // Random bot with a real-player master but never grouped with
+            // them: release the master as before, do not log out.
+            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
+            SetMaster(nullptr);
+            Reset(true);
+            ResetStrategies();
+            return;
+        }
+        else if (!group)
+            return;
+    }
+
+    if (!group)
+        return;
 
     PlayerbotAI* masterBotAI = nullptr;
     if (master)
@@ -673,6 +754,9 @@ void PlayerbotAI::HandleCommands()
             continue;
         }
 
+        if (master && owner == master)
+            whispers["\x01mastercmd"] = time(nullptr);
+
         std::string const& command = it->GetCommand();
         if (command.empty())
         {
@@ -696,6 +780,9 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
 {
     if (!bot)
         return;
+
+    if (master && &fromPlayer == master)
+        whispers["\x01mastercmd"] = time(nullptr);
 
     std::string filtered = text;
 
@@ -731,6 +818,57 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
             return;
 
         filtered = filtered.substr(sPlayerbotAIConfig.CommandPrefix.size());
+    }
+
+    if (sPlayerbotAIConfig.AffinityEnable &&
+        (filtered == "好感度" || filtered == "affinity") &&
+        (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER || type == CHAT_MSG_RAID ||
+         type == CHAT_MSG_RAID_LEADER || type == CHAT_MSG_WHISPER))
+    {
+        uint32 playerGuid = fromPlayer.GetGUID().GetCounter();
+        uint32 botGuid = bot->GetGUID().GetCounter();
+        BotAffinityEntry entry = sBotAffinityMgr.GetEntry(playerGuid, botGuid);
+        uint8 tier = BotAffinityMgr::GetTier(entry.affinity);
+        uint8 faction = bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+        std::map<std::string, std::string> vars = {
+            {"player", fromPlayer.GetName()},
+            {"bot", bot->GetName()},
+            {"affinity", std::to_string(entry.affinity)},
+            {"tier", BotAffinityMgr::GetTierName(tier)},
+        };
+        std::string reply = sBotAffinityMgr.RenderLine("affinity_query", tier, bot->getClass(), faction, vars);
+        if (reply.empty())
+            reply = "当前关系【" + std::string(BotAffinityMgr::GetTierName(tier)) + "】(" +
+                    std::to_string(entry.affinity) + ")";
+        // Reply in the same channel the query came from; TellMaster() whispers
+        // only the bot's master and silently drops when master is unset
+        // (random/Muster bots), which made party queries look unanswered.
+        if (type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER)
+            SayToParty(reply);
+        else if (type == CHAT_MSG_RAID || type == CHAT_MSG_RAID_LEADER)
+            SayToRaid(reply);
+        else
+            Whisper(reply, fromPlayer.GetName());
+        return;
+    }
+
+    if (sPlayerbotAIConfig.AffinityEnable && fromPlayer.GetSession() &&
+        fromPlayer.GetSession()->GetSecurity() >= SEC_GAMEMASTER &&
+        (filtered.rfind("affinity set ", 0) == 0 || filtered.rfind("好感设置 ", 0) == 0))
+    {
+        size_t spacePos = filtered.rfind(' ');
+        if (spacePos != std::string::npos)
+        {
+            int32 targetScore = atoi(filtered.substr(spacePos + 1).c_str());
+            uint32 playerGuid = fromPlayer.GetGUID().GetCounter();
+            uint32 botGuid = bot->GetGUID().GetCounter();
+            int32 current = sBotAffinityMgr.GetAffinity(playerGuid, botGuid);
+            sBotAffinityMgr.AddAffinity(playerGuid, botGuid, targetScore - current, "gm_set", 0, true);
+            uint8 tier = BotAffinityMgr::GetTier(targetScore);
+            TellMaster("GM 已将好感度设为 " + std::to_string(sBotAffinityMgr.GetAffinity(playerGuid, botGuid)) +
+                       "【" + std::string(BotAffinityMgr::GetTierName(tier)) + "】");
+            return;
+        }
     }
 
     if (chatMap.empty())
@@ -1038,6 +1176,8 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
         unsecuredCommands.insert("lfg");
         unsecuredCommands.insert("pvp stats");
         unsecuredCommands.insert("rpg status");
+        unsecuredCommands.insert("好感度");
+        unsecuredCommands.insert("affinity");
     }
 
     for (std::set<std::string>::iterator i = unsecuredCommands.begin(); i != unsecuredCommands.end(); ++i)
@@ -1053,6 +1193,9 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
 
 void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
 {
+    if (master && fromPlayer == master)
+        whispers["\x01mastercmd"] = time(nullptr);
+
     if (!GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, fromPlayer))
         return;
 
@@ -2901,6 +3044,36 @@ std::string PlayerbotAI::GetLocalizedAreaName(AreaTableEntry const* entry)
     return name;
 }
 
+
+std::string PlayerbotAI::GetZhZoneName(uint32 zoneId)
+{
+    // zhCN client zone names; server DBC is enUS-only, so bots must join
+    // the Chinese-named channels explicitly or zhCN players never see them.
+    static std::unordered_map<uint32, std::string> const zhZones = {
+        {1, "丹莫罗"}, {3, "荒芜之地"}, {4, "诅咒之地"}, {8, "悲伤沼泽"},
+        {10, "暮色森林"}, {11, "湿地"}, {12, "艾尔文森林"}, {14, "杜隆塔尔"},
+        {15, "尘泥沼泽"}, {16, "艾萨拉"}, {17, "贫瘠之地"}, {25, "黑石山"},
+        {28, "西瘟疫之地"}, {33, "荆棘谷"}, {36, "奥特兰克山脉"}, {38, "洛克莫丹"},
+        {40, "西部荒野"}, {41, "逆风小径"}, {44, "赤脊山"}, {45, "阿拉希高地"},
+        {46, "燃烧平原"}, {47, "辛特兰"}, {51, "灼热峡谷"}, {65, "龙骨荒野"},
+        {66, "祖达克"}, {67, "风暴峭壁"}, {85, "提瑞斯法林地"}, {130, "银松森林"},
+        {139, "东瘟疫之地"}, {141, "泰达希尔"}, {148, "黑海岸"}, {210, "冰冠冰川"},
+        {215, "莫高雷"}, {267, "希尔斯布莱德丘陵"}, {331, "灰谷"}, {357, "菲拉斯"},
+        {361, "费伍德森林"}, {394, "灰熊丘陵"}, {400, "千针石林"}, {405, "凄凉之地"},
+        {406, "石爪山脉"}, {440, "塔纳利斯"}, {490, "安戈洛环形山"}, {493, "月光林地"},
+        {495, "嚎风峡湾"}, {618, "冬泉谷"}, {1377, "希利苏斯"}, {1497, "幽暗城"},
+        {1519, "暴风城"}, {1537, "铁炉堡"}, {1637, "奥格瑞玛"}, {1638, "雷霆崖"},
+        {1657, "达纳苏斯"}, {3430, "永歌森林"}, {3433, "幽魂之地"}, {3483, "地狱火半岛"},
+        {3487, "银月城"}, {3518, "纳格兰"}, {3519, "泰罗卡森林"}, {3520, "影月谷"},
+        {3521, "赞加沼泽"}, {3522, "刀锋山"}, {3523, "虚空风暴"}, {3524, "秘蓝岛"},
+        {3525, "秘血岛"}, {3537, "北风苔原"}, {3557, "埃索达"}, {3703, "沙塔斯城"},
+        {4197, "冬拥湖"}, {4298, "血色领地"}, {4395, "达拉然"}, {3459, "城市"},
+    };
+    auto it = zhZones.find(zoneId);
+    return it == zhZones.end() ? std::string() : it->second;
+}
+
+
 std::string PlayerbotAI::GetLocalizedCreatureName(uint32 entry)
 {
     std::string name;
@@ -3058,8 +3231,13 @@ bool PlayerbotAI::SayToChannel(std::string const& msg, ChatChannelId const& chan
             if (channel->GetName().empty())
                 continue;
 
-            // Checks if the channel name contains the current zone
-            const auto does_contains = channel->GetName().find(current_str_zone) != std::string::npos;
+            // Checks if the channel name contains the current zone (enUS or zhCN client name)
+            std::string const zh_zone = GetZhZoneName(current_zone->ID);
+            bool does_contains = channel->GetName().find(current_str_zone) != std::string::npos
+                || (!zh_zone.empty() && channel->GetName().find(zh_zone) != std::string::npos);
+            if (chanId == ChatChannelId::TRADE || chanId == ChatChannelId::GUILD_RECRUITMENT)
+                does_contains = channel->GetName().find("City") != std::string::npos
+                    || channel->GetName().find("城市") != std::string::npos;
             if (chanId != ChatChannelId::LOOKING_FOR_GROUP && chanId != ChatChannelId::WORLD_DEFENSE && !does_contains)
             {
                 continue;
@@ -3224,6 +3402,20 @@ bool PlayerbotAI::IsTellAllowed(PlayerbotSecurityLevel securityLevel)
 
     if (!GetSecurity()->CheckLevelFor(securityLevel, true, master))
         return false;
+
+    // Status reports to a real-player master only while bot and master share
+    // the same group (party or raid; raid subgroups share one Group object).
+    // After disband/leave/kick the master link can survive (alt/addclass bots
+    // keep following ungrouped), and autonomous reports (quest accepted,
+    // potion used, ...) must not whisper the former master. Direct replies
+    // to a recent master command are still allowed.
+    if (!GET_PLAYERBOT_AI(master) && !IsSelfBot(master))
+    {
+        Group* botGroup = bot->GetGroup();
+        bool const sameGroup = botGroup && master->GetGroup() == botGroup;
+        if (!sameGroup && time(nullptr) - whispers["\x01mastercmd"] > 15)
+            return false;
+    }
 
     if (sPlayerbotAIConfig.WhisperDistance && !bot->GetGroup() && sRandomPlayerbotMgr.IsRandomBot(bot) &&
         !master->CanBeGameMaster() &&
