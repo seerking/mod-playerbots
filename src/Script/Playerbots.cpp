@@ -501,6 +501,33 @@ public:
         if (botAI != nullptr)
         {
             botAI->UpdateAI(diff);
+            if (sPlayerbotAIConfig.HumanizeChatEnable && !player->IsInCombat() && player->IsAlive() &&
+                player->GetGroup() && urand(0, 10000) < 2)
+            {
+                uint32 botGuid = player->GetGUID().GetCounter();
+                uint32 nowSec = static_cast<uint32>(GameTime::GetGameTime().count());
+                if (sBotAffinityMgr.CanBotSpeak(botGuid, nowSec))
+                {
+                    if (Player* master = botAI->GetMaster())
+                    {
+                        static char const* const kIdleScenes[3] = {"afk_excuse", "input_lag", "repair_city"};
+                        uint32 playerGuid = master->GetGUID().GetCounter();
+                        uint8 tier = BotAffinityMgr::GetTier(sBotAffinityMgr.GetAffinity(playerGuid, botGuid));
+                        uint8 faction = player->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+                        std::map<std::string, std::string> vars = {
+                            {"player", master->GetName()},
+                            {"bot", player->GetName()},
+                        };
+                        std::string line =
+                            sBotAffinityMgr.RenderLine(kIdleScenes[urand(0, 2)], tier, player->getClass(), faction, vars);
+                        if (!line.empty())
+                        {
+                            botAI->TellMaster(line);
+                            sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
+                        }
+                    }
+                }
+            }
         }
 
         if (PlayerbotMgr* playerbotMgr = GET_PLAYERBOT_MGR(player))
@@ -871,6 +898,83 @@ void AddSC_TempestKeepBotScripts();
 void AddSC_SunwellBotScripts();
 void AddSC_randombot_level_mgr();
 
+class PlayerbotsAffinityGroupScript : public GroupScript
+{
+public:
+    PlayerbotsAffinityGroupScript() : GroupScript("PlayerbotsAffinityGroupScript") {}
+
+    void OnAddMember(Group* /*group*/, ObjectGuid guid) override
+    {
+        if (!sPlayerbotAIConfig.AffinityEnable)
+            return;
+
+        Player* member = ObjectAccessor::FindPlayer(guid);
+        if (!member)
+            return;
+        PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(member);
+        if (!botAI)
+            return;
+
+        uint32 botGuid = member->GetGUID().GetCounter();
+        uint32 nowSec = static_cast<uint32>(GameTime::GetGameTime().count());
+        if (!sBotAffinityMgr.CanBotSpeak(botGuid, nowSec))
+            return;
+
+        if (Player* master = botAI->GetMaster())
+        {
+            uint8 tier =
+                BotAffinityMgr::GetTier(sBotAffinityMgr.GetAffinity(master->GetGUID().GetCounter(), botGuid));
+            uint8 faction = member->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+            std::map<std::string, std::string> vars = {
+                {"player", master->GetName()},
+                {"bot", member->GetName()},
+            };
+            std::string line = sBotAffinityMgr.RenderLine("group_join", tier, member->getClass(), faction, vars);
+            if (!line.empty())
+            {
+                botAI->TellMaster(line);
+                sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
+            }
+        }
+    }
+
+    void OnRemoveMember(Group* /*group*/, ObjectGuid guid, RemoveMethod /*method*/, ObjectGuid /*kicker*/,
+                        char const* /*reason*/) override
+    {
+        if (!sPlayerbotAIConfig.AffinityEnable)
+            return;
+
+        Player* member = ObjectAccessor::FindPlayer(guid);
+        if (!member)
+            return;
+        PlayerbotAI* botAI = PlayerbotsMgr::instance().GetPlayerbotAI(member);
+        if (!botAI)
+            return;
+
+        uint32 botGuid = member->GetGUID().GetCounter();
+        uint32 nowSec = static_cast<uint32>(GameTime::GetGameTime().count());
+        if (!sBotAffinityMgr.CanBotSpeak(botGuid, nowSec))
+            return;
+
+        if (Player* master = botAI->GetMaster())
+        {
+            uint8 tier =
+                BotAffinityMgr::GetTier(sBotAffinityMgr.GetAffinity(master->GetGUID().GetCounter(), botGuid));
+            uint8 faction = member->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
+            std::map<std::string, std::string> vars = {
+                {"player", master->GetName()},
+                {"bot", member->GetName()},
+            };
+            std::string line = sBotAffinityMgr.RenderLine("group_leave", tier, member->getClass(), faction, vars);
+            if (!line.empty())
+            {
+                botAI->TellMaster(line);
+                sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
+            }
+        }
+    }
+};
+
 void AddPlayerbotsScripts()
 {
     new PlayerbotsBattlefieldScript();
@@ -883,6 +987,7 @@ void AddPlayerbotsScripts()
     new PlayerbotsGlobalScript();
     new PlayerbotsWorldScript();
     new PlayerBotsBGScript();
+    new PlayerbotsAffinityGroupScript();
     AddPlayerbotsSecureLoginScripts();
     AddPlayerbotsSelfBotAfkScripts();
     AddPlayerbotsCommandscripts();
