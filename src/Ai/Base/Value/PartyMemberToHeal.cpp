@@ -7,6 +7,7 @@
 #include "PartyMemberToHeal.h"
 #include "BattlegroundEY.h"
 #include "BattlegroundWS.h"
+#include "BotAffinityMgr.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
 
