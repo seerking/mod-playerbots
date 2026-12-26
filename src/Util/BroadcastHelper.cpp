@@ -11,6 +11,27 @@
 #include "ServerFacade.h"
 
 BroadcastHelper::BroadcastHelper() {}
+static bool IsGroupQuest(Quest const* quest)
+{
+    if (!quest)
+        return false;
+    if (quest->GetSuggestedPlayers() > 1)
+        return true;
+    switch (quest->GetType())
+    {
+        case QUEST_TYPE_ELITE:
+        case QUEST_TYPE_RAID:
+        case QUEST_TYPE_DUNGEON:
+        case QUEST_TYPE_LEGENDARY:
+        case QUEST_TYPE_HEROIC:
+        case QUEST_TYPE_RAID_10:
+        case QUEST_TYPE_RAID_25:
+            return true;
+        default:
+            return false;
+    }
+}
+
 
 uint8 BroadcastHelper::GetLocale()
 {
@@ -268,6 +289,8 @@ bool BroadcastHelper::BroadcastQuestAccepted(PlayerbotAI* botAI, Player* bot, Qu
 {
     if (!sPlayerbotAIConfig.EnableBroadcasts)
         return false;
+    if (!IsGroupQuest(quest))
+        return false;
     if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceQuestAccepted)
     {
         std::map<std::string, std::string> placeholders;
@@ -428,6 +451,8 @@ bool BroadcastHelper::BroadcastQuestUpdateComplete(PlayerbotAI* botAI, Player* b
 bool BroadcastHelper::BroadcastQuestTurnedIn(PlayerbotAI* botAI, Player* bot, Quest const* quest)
 {
     if (!sPlayerbotAIConfig.EnableBroadcasts)
+        return false;
+    if (!IsGroupQuest(quest))
         return false;
     if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceQuestTurnedIn)
     {
