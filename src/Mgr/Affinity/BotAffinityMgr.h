@@ -114,6 +114,7 @@ private:
     mutable std::mutex _mutex;
     std::unordered_map<uint64, BotAffinityEntry> _affinityMap;
     std::unordered_map<uint64, int32> _pendingDelta;
+    std::unordered_map<uint64, std::pair<uint32, int32>> _dailyKillCap;
     std::unordered_map<std::string, std::vector<std::string>> _slots;
     std::unordered_map<std::string, std::vector<BotChatTemplate>> _templatesByScene;
     std::vector<BotAffinityGift> _gifts;

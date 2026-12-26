@@ -209,6 +209,19 @@ void BotAffinityMgr::AddAffinity(uint32 playerGuid, uint32 botGuid, int32 delta,
     {
         std::lock_guard<std::mutex> lock(_mutex);
         uint64 key = MakeKey(playerGuid, botGuid);
+        if (eventTag == "kill" && delta > 0)
+        {
+            uint32 day = static_cast<uint32>(now / 86400);
+            auto& cap = _dailyKillCap[key];
+            if (cap.first != day)
+            {
+                cap.first = day;
+                cap.second = 0;
+            }
+            if (cap.second >= 50)
+                return;
+            cap.second += delta;
+        }
         BotAffinityEntry& entry = _affinityMap[key];
         entry.affinity = std::clamp(entry.affinity + delta, -500, 5000);
         entry.memoryFlags |= memoryBit;

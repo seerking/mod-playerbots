@@ -757,6 +757,25 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const& text, Player& fr
         return;
     }
 
+    if (sPlayerbotAIConfig.AffinityEnable && fromPlayer.GetSession() &&
+        fromPlayer.GetSession()->GetSecurity() >= SEC_GAMEMASTER &&
+        (filtered.rfind("affinity set ", 0) == 0 || filtered.rfind("好感设置 ", 0) == 0))
+    {
+        size_t spacePos = filtered.rfind(' ');
+        if (spacePos != std::string::npos)
+        {
+            int32 targetScore = atoi(filtered.substr(spacePos + 1).c_str());
+            uint32 playerGuid = fromPlayer.GetGUID().GetCounter();
+            uint32 botGuid = bot->GetGUID().GetCounter();
+            int32 current = sBotAffinityMgr.GetAffinity(playerGuid, botGuid);
+            sBotAffinityMgr.AddAffinity(playerGuid, botGuid, targetScore - current, "gm_set", 0, true);
+            uint8 tier = BotAffinityMgr::GetTier(targetScore);
+            TellMaster("GM 已将好感度设为 " + std::to_string(sBotAffinityMgr.GetAffinity(playerGuid, botGuid)) +
+                       "【" + std::string(BotAffinityMgr::GetTierName(tier)) + "】");
+            return;
+        }
+    }
+
     if (chatMap.empty())
     {
         chatMap["#w "] = CHAT_MSG_WHISPER;
