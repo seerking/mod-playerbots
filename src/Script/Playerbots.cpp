@@ -33,6 +33,7 @@
 #include "ServerScript.h"
 #include "SessionScript.h"
 #include "WorldScript.h"
+#include "WorldSessionMgr.h"
 #include "cmath"
 #include <algorithm>
 #include <cctype>
@@ -848,11 +849,24 @@ private:
 
         PlayerBotMap bots = sRandomPlayerbotMgr.GetAllBots();
         if (bots.empty())
+        {
+            LOG_INFO("playerbots", "AmbientChatter: no bots in map");
             return;
+        }
+
+        // Zones with a real (non-bot) player online, for general-channel chatter.
+        std::vector<uint32> realZones;
+        for (auto const& [guid, session] : sWorldSessionMgr->GetAllSessions())
+        {
+            Player* plr = session ? session->GetPlayer() : nullptr;
+            if (plr && plr->IsInWorld() && !sRandomPlayerbotMgr.IsRandomBot(plr->GetGUID().GetCounter()) &&
+                !GET_PLAYERBOT_AI(plr))
+                realZones.push_back(plr->GetZoneId());
+        }
 
         auto it = bots.begin();
         std::advance(it, urand(0, static_cast<uint32>(bots.size()) - 1));
-        for (uint32 tries = 0; tries < 20; ++tries, ++it)
+        for (uint32 tries = 0; tries < 40; ++tries, ++it)
         {
             if (it == bots.end())
                 it = bots.begin();
@@ -869,42 +883,57 @@ private:
 
             static char const* const kScenes[2] = {"city_idle", "greeting"};
             uint8 faction = bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
-            std::map<std::string, std::string> vars = {{"bot", bot->GetName()}};
+            std::string zhZone = PlayerbotAI::GetZhZoneName(bot->GetZoneId());
+            std::map<std::string, std::string> vars = {{"bot", bot->GetName()},
+                                                       {"zone", zhZone.empty() ? std::string("这里") : zhZone},
+                                                       {"player", bot->GetName()},
+                                                       {"target", zhZone.empty() ? std::string("这里") : zhZone}};
             std::string line = sBotAffinityMgr.RenderLine(kScenes[urand(0, 1)], static_cast<uint8>(urand(1, 2)),
                                                           bot->getClass(), faction, vars);
             if (line.empty())
                 continue;
 
+            ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId());
+            if (!cMgr)
+                continue;
+
+            // Prefer the world channel; ensure membership before speaking
+            // (Channel::Say silently drops non-members).
+            bool useGeneral = !realZones.empty() && urand(0, 2) == 0 &&
+                              std::find(realZones.begin(), realZones.end(), bot->GetZoneId()) != realZones.end();
             bool said = false;
-            if (urand(0, 1) == 0)
+            std::string chanName;
+            if (!useGeneral)
             {
-                // Custom world channel (joined as "World" / "world").
-                if (ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId()))
+                Channel* world = cMgr->GetJoinChannel("World", ChatChannelId(0));
+                if (world)
                 {
-                    for (auto const& [key, channel] : cMgr->GetChannels())
-                    {
-                        if (!channel)
-                            continue;
-                        std::string name = channel->GetName();
-                        std::transform(name.begin(), name.end(), name.begin(),
-                                       [](unsigned char c) { return std::tolower(c); });
-                        if (name == "world")
-                        {
-                            channel->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
-                            said = true;
-                            break;
-                        }
-                    }
+                    world->JoinChannel(bot, "");
+                    world->Say(bot->GetGUID(), line.c_str(), LANG_UNIVERSAL);
+                    said = true;
+                    chanName = world->GetName();
                 }
             }
-            if (!said)
+            if (!said && useGeneral)
+            {
                 said = botAI->SayToChannel(line, ChatChannelId::GENERAL);
+                chanName = "general-zh";
+            }
+            if (!said && !useGeneral)
+            {
+                // World failed; fall back to general so the line is not lost.
+                said = botAI->SayToChannel(line, ChatChannelId::GENERAL);
+                chanName = "general-fallback";
+            }
+            LOG_INFO("playerbots", "AmbientChatter: bot={} zone={} chan={} said={} line={}", bot->GetName(),
+                     bot->GetZoneId(), chanName, said ? 1 : 0, line);
             if (said)
             {
                 sBotAffinityMgr.MarkBotSpoke(botGuid, nowSec);
                 return;
             }
         }
+        LOG_INFO("playerbots", "AmbientChatter: no eligible bot this round (bots={})", bots.size());
     }
 
     uint32 _chatterTimer = 0;

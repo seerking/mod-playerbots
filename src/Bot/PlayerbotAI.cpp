@@ -529,6 +529,19 @@ void PlayerbotAI::UpdateAIGroupMaster()
     if (bot->InBattleground() && sRandomPlayerbotMgr.IsRandomBot(bot) && master && !master->GetGroup())
         SetMaster(nullptr);
 
+    // Master (real player) left the group while bots remain grouped together:
+    // release master and stop following, otherwise bots keep following a
+    // player who is no longer in their group and stay locked in a bot-only
+    // group that blocks future invites.
+    if (master && sRandomPlayerbotMgr.IsRandomBot(bot) && !GET_PLAYERBOT_AI(master) &&
+        master->GetGroup() != group)
+    {
+        SetMaster(nullptr);
+        Reset(true);
+        ResetStrategies();
+        return;
+    }
+
     PlayerbotAI* masterBotAI = nullptr;
     if (master)
         masterBotAI = GET_PLAYERBOT_AI(master);
