@@ -542,6 +542,22 @@ void PlayerbotAI::UpdateAIGroupMaster()
         return;
     }
 
+    // Alt bots: when the real-player master leaves the group and
+    // KeepAltsInGroup is off, disband the leftover bot-only group and
+    // stop following. Otherwise alts keep following a master who is no
+    // longer grouped with them, and the stale group blocks the next
+    // Muster invite (party ends up one short).
+    if (master && !sRandomPlayerbotMgr.IsRandomBot(bot) && !GET_PLAYERBOT_AI(master) &&
+        !sPlayerbotAIConfig.KeepAltsInGroup && !bot->InBattleground() &&
+        master->GetGroup() != group)
+    {
+        LeaveOrDisbandGroup();
+        SetMaster(nullptr);
+        Reset(true);
+        ResetStrategies();
+        return;
+    }
+
     PlayerbotAI* masterBotAI = nullptr;
     if (master)
         masterBotAI = GET_PLAYERBOT_AI(master);
