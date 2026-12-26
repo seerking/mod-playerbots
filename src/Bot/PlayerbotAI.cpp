@@ -73,6 +73,10 @@ constexpr uint32 SPELL_DK_FROST_PRESENCE = 48263;
 constexpr uint32 SPELL_GRAVITY_LAPSE_TK = 39432;
 constexpr uint32 SPELL_GRAVITY_LAPSE_MGT = 44226;
 constexpr uint32 VEHICLE_FLAG_FIXED_POSITION = 0x00200000;
+// Last real-player master each bot shared a group/raid with (bot guid -> master guid).
+// Used to release addclass/alt bots after disband/leave/kick without breaking
+// bots that were deliberately summoned to follow while ungrouped.
+std::map<uint64, uint64> lastGroupedMaster;
 }
 
 std::vector<std::string> PlayerbotAI::dispel_whitelist = {
@@ -512,11 +516,22 @@ void PlayerbotAI::UpdateAIGroupMaster()
 
     Group* group = bot->GetGroup();
 
-    // If bot is not in group verify that for is RandomBot before clearing  master and resetting.
+    if (master && group && master->GetGroup() == group && !GET_PLAYERBOT_AI(master))
+        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetRawValue();
+
+    // Bot not in a group: release a real-player master when the bot is a
+    // random bot, or when bot and master used to share a party/raid that has
+    // since disbanded (or the bot was kicked / master left). Without this,
+    // addclass/alt bots kept their master and follow strategy after disband
+    // and trailed the player indefinitely. Bots summoned to follow while
+    // never grouped keep their master.
     if (!group)
     {
-        if (master && sRandomPlayerbotMgr.IsRandomBot(bot))
+        if (master && !GET_PLAYERBOT_AI(master) &&
+            (sRandomPlayerbotMgr.IsRandomBot(bot) ||
+             lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetRawValue()))
         {
+            lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
             SetMaster(nullptr);
             Reset(true);
             ResetStrategies();
@@ -536,6 +551,7 @@ void PlayerbotAI::UpdateAIGroupMaster()
     if (master && sRandomPlayerbotMgr.IsRandomBot(bot) && !GET_PLAYERBOT_AI(master) &&
         master->GetGroup() != group)
     {
+        lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
         SetMaster(nullptr);
         Reset(true);
         ResetStrategies();
@@ -552,6 +568,7 @@ void PlayerbotAI::UpdateAIGroupMaster()
         master->GetGroup() != group)
     {
         LeaveOrDisbandGroup();
+        lastGroupedMaster.erase(bot->GetGUID().GetRawValue());
         SetMaster(nullptr);
         Reset(true);
         ResetStrategies();

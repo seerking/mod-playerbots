@@ -6,6 +6,7 @@
 
 #include "TradeStatusAction.h"
 #include "AiObjectContext.h"
+#include "BotAffinityMgr.h"
 #include "CraftValue.h"
 #include "Event.h"
 #include "GuildTaskMgr.h"
@@ -34,17 +35,11 @@ bool TradeStatusAction::Execute(Event event)
     bool const traderIsGameClientPlayer = IsRealPlayer(trader) || IsSelfBot(trader);
     Player* master = GetMaster();
 
-    // Bots refuse to trade with a person (whether active or using SelfBot) who is neither their
-    // master nor a group member. Bot traders (other than SelfBots) are handled further down.
-    if (trader != master && traderIsGameClientPlayer &&
-        (!bot->GetGroup() || !bot->GetGroup()->IsMember(trader->GetGUID())))
-    {
-        bot->Whisper(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                         "trade_busy_now", "I'm kind of busy now", {}),
-                     LANG_UNIVERSAL, trader);
-        CancelTrade();
-        return false;
-    }
+    // Real players may always open a trade with a bot (e.g. to give gold or
+    // items), whether or not they are the bot's master or group member.
+    // CheckTrade() below protects the bot from losing value in the exchange.
+    (void)master;
+    (void)traderIsGameClientPlayer;
 
     if (sPlayerbotAIConfig.EnableRandomBotTrading == 0 &&
         (sRandomPlayerbotMgr.IsRandomBot(bot)|| sRandomPlayerbotMgr.IsAddclassBot(bot)))
@@ -56,14 +51,6 @@ bool TradeStatusAction::Execute(Event event)
         return false;
     }
 
-    // Bots also refuse their own master when ungrouped and security withholds full access.
-    if ((!bot->GetGroup() || !bot->GetGroup()->IsMember(trader->GetGUID())) &&
-        (trader != master || !botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_ALLOW_ALL, true, master)) &&
-        traderIsGameClientPlayer)
-    {
-        CancelTrade();
-        return false;
-    }
 
     WorldPacket p(event.getPacket());
     p.rpos(0);
@@ -94,11 +81,29 @@ bool TradeStatusAction::Execute(Event event)
                     takenItemIds[item->GetTemplate()->ItemId] += item->GetCount();
             }
 
+            uint32 const traderMoney = trader->GetTradeData()->GetMoney();
+            uint32 const botMoneyOffered = bot->GetTradeData()->GetMoney();
+
             bot->GetSession()->HandleAcceptTradeOpcode(p);
             if (bot->GetTradeData())
             {
                 sRandomPlayerbotMgr.SetTradeDiscount(bot, trader, discount);
                 return false;
+            }
+
+            // Trade completed. Gold given by a real player earns affinity
+            // with this bot: 1 gold (10000 copper) = 1 point, net of any
+            // gold the bot gave back. Cancelled/unfinished trades never
+            // reach this point, and bot-to-player gold earns nothing.
+            if (IsRealPlayer(trader))
+            {
+                int64 const netCopper = int64(traderMoney) - int64(botMoneyOffered);
+                if (netCopper >= 10000)
+                    sBotAffinityMgr.AddAffinity(trader->GetGUID().GetCounter(),
+                                                bot->GetGUID().GetCounter(),
+                                                int32(netCopper / 10000), "trade_gold", 0, true);
+                if (netCopper > 0 || !givenItemIds.empty())
+                    bot->Whisper("谢谢！", LANG_UNIVERSAL, trader);
             }
 
             for (std::map<uint32, uint32>::iterator i = givenItemIds.begin(); i != givenItemIds.end(); ++i)
@@ -158,6 +163,9 @@ void TradeStatusAction::BeginTrade()
 
     // The inventory listing is only meaningful for a real master.
     if (GET_PLAYERBOT_AI(trader) && !IsSelfBot(trader))
+        return;
+
+    if (trader != botAI->GetMaster())
         return;
 
     CollectItemsVisitor visitor;
@@ -237,6 +245,19 @@ bool TradeStatusAction::CheckTrade()
     {
         int32 botItemsMoney = CalculateCost(bot, true);
         int32 botMoney = bot->GetTradeData()->GetMoney() + botItemsMoney;
+
+        // Alt/addclass bots accept gifts from any real player, but only
+        // their master may take items or gold from them.
+        bool botGivingItem = false;
+        for (uint32 slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
+            if (bot->GetTradeData()->GetItem((TradeSlots)slot))
+                botGivingItem = true;
+        if (IsRealPlayer(trader) && trader != GetMaster() &&
+            (bot->GetTradeData()->GetMoney() > 0 || botGivingItem))
+        {
+            bot->Whisper("这个我不能随便给人。", LANG_UNIVERSAL, trader);
+            return false;
+        }
         int32 playerItemsMoney = CalculateCost(trader, false);
         int32 playerMoney = trader->GetTradeData()->GetMoney() + playerItemsMoney;
         if (playerMoney || botMoney)
@@ -285,7 +306,9 @@ bool TradeStatusAction::CheckTrade()
             std::ostringstream out;
             out << item->GetTemplate()->ItemId;
             ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", out.str());
-            if ((botMoney && !item->GetTemplate()->BuyPrice) || usage == ITEM_USAGE_NONE)
+            // Gifted items (bot pays nothing) are always accepted; the
+            // usage/price check only guards purchases by the bot.
+            if (botMoney && (!item->GetTemplate()->BuyPrice || usage == ITEM_USAGE_NONE))
             {
                 std::ostringstream out;
                 botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -303,6 +326,12 @@ bool TradeStatusAction::CheckTrade()
 
     if (!botItemsMoney && !playerItemsMoney)
     {
+        // Pure gold trade: accept when the bot receives at least as much
+        // gold as it gives (a gift of gold must not be rejected just
+        // because no items are involved).
+        if (playerMoney >= botMoney && playerMoney > 0)
+            return true;
+
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
             "trade_no_items_error", "There are no items to trade", {}));
         return false;
