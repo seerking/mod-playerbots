@@ -13,6 +13,7 @@
 #include "DTKActionContext.h"
 #include "FoSActionContext.h"
 #include "GDActionContext.h"
+#include "GenericDungeonActionContext.h"
 #include "HoLActionContext.h"
 #include "HoSActionContext.h"
 #include "NexActionContext.h"

@@ -14,6 +14,7 @@
 #include "DTKStrategy.h"
 #include "FoSStrategy.h"
 #include "GDStrategy.h"
+#include "GenericDungeonStrategy.h"
 #include "HoLStrategy.h"
 #include "HoSStrategy.h"
 #include "MaraStrategy.h"
@@ -63,9 +64,13 @@ public:
         creators["wotlk-toc"] = &DungeonStrategyContext::wotlk_toc;     // Trial of the Champion
         creators["wotlk-pos"] = &DungeonStrategyContext::wotlk_pos;     // Pit of Saron
         creators["wotlk-fos"] = &DungeonStrategyContext::wotlk_fos;     // The Forge of Souls
+
+        // Generic 5-man dungeon AI (Tianlan-inspired prototype)
+        creators["dungeon-generic"] = &DungeonStrategyContext::dungeon_generic;
     }
 
 private:
+    static Strategy* dungeon_generic(PlayerbotAI* botAI) { return new GenericDungeonStrategy(botAI); }
     static Strategy* maraudon(PlayerbotAI* botAI) { return new VanillaDungeonMaraudonStrategy(botAI); }
     static Strategy* tbc_ac(PlayerbotAI* botAI) { return new TbcDungeonAuchenaiCryptsStrategy(botAI); }
     static Strategy* tbc_seth(PlayerbotAI* botAI) { return new TbcDungeonSethekkHallsStrategy(botAI); }

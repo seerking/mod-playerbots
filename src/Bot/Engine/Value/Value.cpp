@@ -5,6 +5,7 @@
  */
 
 #include "Value.h"
+#include "ObjectAccessor.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
 #include "Timer.h"
@@ -119,8 +120,22 @@ std::string const ObjectGuidListCalculatedValue::Format()
     return out.str();
 }
 
+void UnitCalculatedValue::Set(Unit* val)
+{
+    value = val;
+    lastGuid = val ? val->GetGUID() : ObjectGuid::Empty;
+}
+
+void UnitCalculatedValue::Reset()
+{
+    CalculatedValue<Unit*>::Reset();
+    value = nullptr;
+    lastGuid = ObjectGuid::Empty;
+}
+
 Unit* UnitCalculatedValue::Get()
 {
+    bool recalculated = false;
     if (checkInterval < 2)
     {
         PerfMonitorOperation* pmo = sPerfMonitor.start(
@@ -128,6 +143,7 @@ Unit* UnitCalculatedValue::Get()
         value = Calculate();
         if (pmo)
             pmo->finish();
+        recalculated = true;
     }
     else
     {
@@ -141,20 +157,56 @@ Unit* UnitCalculatedValue::Get()
             value = Calculate();
             if (pmo)
                 pmo->finish();
+            recalculated = true;
         }
     }
-    // Prevent crashing by InWorld check
-    if (value && value->IsInWorld())
-        return value;
-    return nullptr;
+
+    if (recalculated)
+    {
+        // Pointer is fresh here, recording its GUID is safe.
+        lastGuid = value ? value->GetGUID() : ObjectGuid::Empty;
+        return (value && value->IsInWorld()) ? value : nullptr;
+    }
+
+    // Cached path: the cached pointer may be freed, re-resolve by GUID (#2851).
+    if (lastGuid.IsEmpty())
+        return nullptr;
+
+    Unit* fresh = ObjectAccessor::GetUnit(*bot, lastGuid);
+    if (!fresh || !fresh->IsInWorld())
+    {
+        value = nullptr;
+        return nullptr;
+    }
+
+    value = fresh;
+    return value;
+}
+
+void UnitManualSetValue::Set(Unit* val)
+{
+    value = val;
+    lastGuid = val ? val->GetGUID() : ObjectGuid::Empty;
+}
+
+void UnitManualSetValue::Reset()
+{
+    ManualSetValue<Unit*>::Reset();
+    lastGuid = value ? value->GetGUID() : ObjectGuid::Empty;
 }
 
 Unit* UnitManualSetValue::Get()
 {
-    // Prevent crashing by InWorld check
-    if (value && value->IsInWorld())
-        return value;
-    return nullptr;
+    // Never dereference the stored pointer; re-resolve by GUID (#2851).
+    if (lastGuid.IsEmpty())
+        return nullptr;
+
+    Unit* fresh = ObjectAccessor::GetUnit(*bot, lastGuid);
+    if (!fresh || !fresh->IsInWorld())
+        return nullptr;
+
+    value = fresh;
+    return value;
 }
 
 std::string const DisperseDistanceValue::Save() { return std::to_string(value); }

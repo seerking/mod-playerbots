@@ -2789,3 +2789,35 @@ Playerbots.TargetPosRecalcDistance = 0.1
 
 # Allow bots to be summoned near innkeepers
 Playerbots.SummonAtInnkeepersEnabled = 1
+
+#
+# BOT AFFINITY & HUMANIZED CHAT
+#
+# Enable player-bot affinity and lightweight shared-event memory system
+Playerbots.Affinity.Enable = 1
+
+# Enable high-affinity bot gifts (configured in acore_playerbots.bot_affinity_gift)
+Playerbots.Affinity.GiftEnable = 1
+
+# Enable humanized Chinese chat templates and slot expansion
+Playerbots.HumanizeChat.Enable = 1
+
+# Minimum cooldown (in seconds) between humanized chat lines per bot
+Playerbots.HumanizeChat.CooldownSec = 45
+
+# Enable occasional humanized chatter in the "world" channel (0 = disabled, 1 = enabled)
+Playerbots.HumanizeChat.WorldChannelEnable = 0
+
+# Minimum cooldown (in seconds) between world-channel humanized bot messages (server-wide)
+Playerbots.HumanizeChat.WorldChannelCooldownSec = 90
+
+#
+# PHASE 5: OPTIONAL ASYNC LLM CHAT INTERFACE (DeepSeek / OpenAI-compatible proxy)
+#
+# Never calls HTTP synchronously on map threads; requests are queued for an external/async worker.
+Playerbots.LlmChat.Enable = 0
+Playerbots.LlmChat.Endpoint = "http://127.0.0.1:8088/v1/chat"
+Playerbots.LlmChat.ApiKey = ""
+Playerbots.LlmChat.Model = "deepseek-chat"
+Playerbots.LlmChat.TimeoutMs = 4000
+Playerbots.LlmChat.MaxQueueSize = 64

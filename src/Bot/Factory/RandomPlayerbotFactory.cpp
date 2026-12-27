@@ -173,6 +173,14 @@ Player* RandomPlayerbotFactory::CreateRandomBot(WorldSession* session, uint8 cls
         if (charSection->RaceID != race || charSection->SexID != gender)
             continue;
 
+        // Skip looks players cannot select (NPC-only) and Death Knight looks
+        // for other classes; they can crash patched clients (#3110).
+        if (!(charSection->Flags & SECTION_FLAG_PLAYER))
+            continue;
+
+        if ((charSection->Flags & SECTION_FLAG_DEATH_KNIGHT) && cls != CLASS_DEATH_KNIGHT)
+            continue;
+
         switch (charSection->BaseSection)
         {
             case SECTION_TYPE_SKIN:

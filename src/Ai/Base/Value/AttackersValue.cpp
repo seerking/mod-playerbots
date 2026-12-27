@@ -165,8 +165,11 @@ bool AttackersValue::IsPossibleTarget(Unit* attacker, Player* bot, float /*range
     if (attacker->IsFriendlyTo(bot))
         return false;
 
-    // Critter exception
-    if (attacker->GetCreatureType() == CREATURE_TYPE_CRITTER && !attacker->IsInCombat())
+    // Critters are never normal combat targets: chasing a fleeing rabbit
+    // breaks party formation and pulls extra packs (#2623). Explicit
+    // attack commands / RTI marking bypass this value, quest critters are
+    // handled by quest actions.
+    if (attacker->GetCreatureType() == CREATURE_TYPE_CRITTER)
         return false;
 
     // Visibility check

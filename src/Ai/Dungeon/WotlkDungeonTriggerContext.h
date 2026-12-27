@@ -13,6 +13,7 @@
 #include "DTKTriggerContext.h"
 #include "FoSTriggerContext.h"
 #include "GDTriggerContext.h"
+#include "GenericDungeonTriggerContext.h"
 #include "HoLTriggerContext.h"
 #include "HoSTriggerContext.h"
 #include "NexTriggerContext.h"

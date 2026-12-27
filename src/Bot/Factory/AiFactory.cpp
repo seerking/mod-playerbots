@@ -12,6 +12,7 @@
 #include "Group.h"
 #include "HunterAiObjectContext.h"
 #include "Item.h"
+#include "Map.h"
 #include "MageAiObjectContext.h"
 #include "PaladinAiObjectContext.h"
 #include "PlayerbotAI.h"
@@ -292,6 +293,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
         engine->addStrategy("avoid aoe", false);
 
     engine->addStrategy("formation", false);
+    engine->addStrategy("dungeon-generic", false);
 
     switch (player->getClass())
     {
@@ -596,7 +598,21 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
         if (sPlayerbotAIConfig.RandomBotJoinLfg)
             nonCombatEngine->addStrategy("lfg", false);
 
-        if (!player->GetGroup() || player->GetGroup()->GetLeaderGUID() == player->GetGUID())
+        // Free-bot behaviour (grind/rpg/move random) only when the bot is
+        // not serving a real player's group and not inside a dungeon.
+        // The LFG leader bot used to get "grind" in instances (#2081).
+        bool const inRealPlayerGroup = [&]()
+        {
+            Group* group = player->GetGroup();
+            if (!group)
+                return false;
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* member = ref->GetSource(); member && member != player && IsRealPlayer(member))
+                    return true;
+            return false;
+        }();
+        if ((!player->GetGroup() || player->GetGroup()->GetLeaderGUID() == player->GetGUID()) &&
+            !inRealPlayerGroup && !(player->GetMap() && player->GetMap()->IsDungeon()))
         {
             // let 25% of random not grouped (or grp leader) bots help other players
             // if (!urand(0, 3))

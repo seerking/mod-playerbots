@@ -1045,7 +1045,7 @@ std::vector<uint32> const& RandomItemMgr::GetEnchantmentPool(uint32 entry) const
     return it->second;
 }
 
-bool RandomItemMgr::CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32 level) const
+bool RandomItemMgr::CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32 level, int32 randomPropertyId) const
 {
     // skip null proto or invalid class
     if (!proto || clazz >= MAX_CLASSES)
@@ -1084,6 +1084,13 @@ bool RandomItemMgr::CanEquipArmor(ItemTemplate const* proto, uint8 clazz, uint32
 
     // skip stats calculation for poor/normal quality items (grey/white)
     if (proto->Quality < ITEM_QUALITY_UNCOMMON)
+        return true;
+
+    // Random-suffix/property items carry their stats in the suffix, not the
+    // template, so the template stat rule below always rejects them (#3049).
+    // Armor subclass was already checked; the item score (which does count
+    // the suffix) decides whether it is actually an upgrade.
+    if (randomPropertyId != 0)
         return true;
 
     uint8 sp = 0;

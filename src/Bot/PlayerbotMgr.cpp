@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotMgr.h"
+#include "PlayerbotAI.h"
 #include "PlayerbotsDatabase.h"
 #include "BroadcastHelper.h"
 #include "ChannelMgr.h"
@@ -30,6 +31,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <algorithm>
@@ -47,9 +49,17 @@ class BotInitGuard
 public:
     BotInitGuard(ObjectGuid guid) : guid(guid), active(false)
     {
+        // 5s cooldown per bot: spamming init commands can crash the server
+        // (mod-playerbots #1207).
+        uint32 now = getMSTime();
+        auto itr = lastInitTime.find(guid);
+        if (itr != lastInitTime.end() && now - itr->second < 5000)
+            return;
+
         if (!botsBeingInitialized.contains(guid))
         {
             botsBeingInitialized.insert(guid);
+            lastInitTime[guid] = now;
             active = true;
         }
     }
@@ -66,9 +76,11 @@ private:
     ObjectGuid guid;
     bool active;
     static std::unordered_set<ObjectGuid> botsBeingInitialized;
+    static std::unordered_map<ObjectGuid, uint32> lastInitTime;
 };
 
 std::unordered_set<ObjectGuid> BotInitGuard::botsBeingInitialized;
+std::unordered_map<ObjectGuid, uint32> BotInitGuard::lastInitTime;
 std::unordered_map<ObjectGuid, PendingBotLogin> PlayerbotHolder::botLoading;
 
 PlayerbotHolder::PlayerbotHolder() : PlayerbotAIBase(false) {}
@@ -721,6 +733,24 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
             if (new_channel)
                 new_channel->JoinChannel(bot, "");
         }
+
+        // Also join the zhCN client channel names; server DBC is enUS-only,
+        // so without this zhCN players never see bot general/trade chat.
+        std::string const zh_zone = PlayerbotAI::GetZhZoneName(current_zone->ID);
+        auto joinZh = [&](std::string const& name, ChatChannelId id)
+        {
+            if (Channel* ch = cMgr->GetJoinChannel(name, id))
+                ch->JoinChannel(bot, "");
+        };
+        if (!zh_zone.empty())
+        {
+            joinZh("综合 - " + zh_zone, ChatChannelId::GENERAL);
+            joinZh("本地防务 - " + zh_zone, ChatChannelId::LOCAL_DEFENSE);
+        }
+        joinZh("交易 - 城市", ChatChannelId::TRADE);
+        joinZh("公会招募 - 城市", ChatChannelId::GUILD_RECRUITMENT);
+        joinZh("寻求组队", ChatChannelId::LOOKING_FOR_GROUP);
+        joinZh("世界防务", ChatChannelId::WORLD_DEFENSE);
     }
 }
 
@@ -856,7 +886,7 @@ std::string const PlayerbotHolder::ProcessBotCommand(std::string const cmd, Obje
                 return "ok, gear score limit: " + std::to_string(mixedGearScore / PlayerbotAI::GetItemScoreMultiplier(ItemQualities(ITEM_QUALITY_EPIC))) +
                        "(for epic)";
             }
-            else if (cmd.starts_with("init=") && sscanf(cmd.c_str(), "init=%d", &gs) != -1)
+            else if (cmd.starts_with("init=") && sscanf(cmd.c_str(), "init=%d", &gs) == 1 && gs >= 0 && gs <= 100000)
             {
                 PlayerbotFactory factory(bot, master->GetLevel(), ITEM_QUALITY_LEGENDARY, gs);
                 factory.Randomize(false);

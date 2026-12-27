@@ -278,6 +278,18 @@ public:
     std::map<uint32, std::pair<uint32, uint32>> ZoneBrackets;
     bool LogInGroupOnly, LogValuesPerTick;
     bool SummonAtInnkeepersEnabled;
+    bool AffinityEnable;
+    bool AffinityGiftEnable;
+    bool HumanizeChatEnable;
+    uint32 HumanizeChatCooldownSec;
+    bool HumanizeChatWorldChannelEnable;
+    uint32 HumanizeChatWorldChannelCooldownSec;
+    bool LlmChatEnable;
+    std::string LlmChatEndpoint;
+    std::string LlmChatApiKey;
+    std::string LlmChatModel;
+    uint32 LlmChatTimeoutMs;
+    uint32 LlmChatMaxQueueSize;
     std::string CombatStrategies, NonCombatStrategies;
     std::string RandomBotCombatStrategies, RandomBotNonCombatStrategies;
     std::string ReactStrategies, RandomBotReactStrategies;

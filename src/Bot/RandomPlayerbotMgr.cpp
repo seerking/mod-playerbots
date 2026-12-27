@@ -13,6 +13,7 @@
 #include "CellImpl.h"
 #include "ChannelMgr.h"
 #include "Common.h"
+#include "Config.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DatabaseEnv.h"
@@ -173,7 +174,21 @@ double botPIDImpl::calculate(double setpoint, double pv)
 
 botPIDImpl::~botPIDImpl() {}
 
-uint32 RandomPlayerbotMgr::GetMaxAllowedBotCount() { return GetEventValue(0, "bot_count"); }
+uint32 RandomPlayerbotMgr::GetMaxAllowedBotCount()
+{
+    uint32 stored = GetEventValue(0, "bot_count");
+    // Keep total online (real players + alt bots + random bots) at PlayerLimit:
+    // each real player who logs in displaces one random bot, and vice versa.
+    uint32 playerLimit = sConfigMgr->GetOption<uint32>("PlayerLimit", 1000);
+    if (!playerLimit)
+        return stored;
+    uint32 nonRandomOnline = 0;
+    for (Player* player : players)
+        if (player && (IsRealPlayer(player) || IsSelfBot(player)))
+            ++nonRandomOnline;
+    uint32 cap = playerLimit > nonRandomOnline ? playerLimit - nonRandomOnline : 0;
+    return std::min(stored, cap);
+}
 
 void RandomPlayerbotMgr::LogPlayerLocation()
 {
@@ -356,6 +371,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
             break;
     }
 
+    maxAllowedBotCount = GetMaxAllowedBotCount();
     GetBots();
     // Copied deliberately: ProcessBot() erases from currentBots while this is
     // being iterated below, so the loops must run over a snapshot.
@@ -705,7 +721,7 @@ bool RandomPlayerbotMgr::IsAddClassAccount(uint32 accountId) const
 // Finally, Phase 4 is reached if and only if the value of RandomBotAccountCount is lower than it should.
 uint32 RandomPlayerbotMgr::AddRandomBots()
 {
-    uint32 maxAllowedBotCount = GetEventValue(0, "bot_count");
+    uint32 maxAllowedBotCount = GetMaxAllowedBotCount();
     static time_t missingBotsTimer = 0;
 
     if (currentBots.size() < maxAllowedBotCount)
@@ -876,16 +892,9 @@ bool RandomPlayerbotMgr::IsRemovableBot(Player* bot)
             return false;
     }
 
-    // Grouped with a real player (including a selfbot).
-    if (Group* group = bot->GetGroup())
-    {
-        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-        {
-            Player* member = ref->GetSource();
-            if (IsRealPlayer(member) || IsSelfBot(member))
-                return false;
-        }
-    }
+    // Grouped bots are never trimmed for population downsizing; idle bots go first.
+    if (bot->GetGroup())
+        return false;
 
     return true;
 }
@@ -893,7 +902,7 @@ bool RandomPlayerbotMgr::IsRemovableBot(Player* bot)
 // Logs out randombots when the online population is above the target count for this cycle.
 uint32 RandomPlayerbotMgr::RemoveRandomBots()
 {
-    uint32 maxAllowedBotCount = GetEventValue(0, "bot_count");
+    uint32 maxAllowedBotCount = GetMaxAllowedBotCount();
 
     if (currentBots.size() <= maxAllowedBotCount)
         return 0;

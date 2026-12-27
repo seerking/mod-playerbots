@@ -11,6 +11,27 @@
 #include "ServerFacade.h"
 
 BroadcastHelper::BroadcastHelper() {}
+static bool IsGroupQuest(Quest const* quest)
+{
+    if (!quest)
+        return false;
+    if (quest->GetSuggestedPlayers() > 1)
+        return true;
+    switch (quest->GetType())
+    {
+        case QUEST_TYPE_ELITE:
+        case QUEST_TYPE_RAID:
+        case QUEST_TYPE_DUNGEON:
+        case QUEST_TYPE_LEGENDARY:
+        case QUEST_TYPE_HEROIC:
+        case QUEST_TYPE_RAID_10:
+        case QUEST_TYPE_RAID_25:
+            return true;
+        default:
+            return false;
+    }
+}
+
 
 uint8 BroadcastHelper::GetLocale()
 {
@@ -268,6 +289,8 @@ bool BroadcastHelper::BroadcastQuestAccepted(PlayerbotAI* botAI, Player* bot, Qu
 {
     if (!sPlayerbotAIConfig.EnableBroadcasts)
         return false;
+    if (!IsGroupQuest(quest))
+        return false;
     if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceQuestAccepted)
     {
         std::map<std::string, std::string> placeholders;
@@ -429,6 +452,8 @@ bool BroadcastHelper::BroadcastQuestTurnedIn(PlayerbotAI* botAI, Player* bot, Qu
 {
     if (!sPlayerbotAIConfig.EnableBroadcasts)
         return false;
+    if (!IsGroupQuest(quest))
+        return false;
     if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceQuestTurnedIn)
     {
         std::map<std::string, std::string> placeholders;
@@ -588,7 +613,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_max_level", placeholders),
-            { {TO_GUILD, 30}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
     // It's divisible by 10
@@ -598,7 +623,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_10x", placeholders),
-            { {TO_GUILD, 50}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
     else if (urand(1, sPlayerbotAIConfig.BroadcastChanceMaxValue) <= sPlayerbotAIConfig.BroadcastChanceLevelupGeneric)
@@ -606,7 +631,7 @@ bool BroadcastHelper::BroadcastLevelup(PlayerbotAI* botAI, Player* bot)
         return BroadcastToChannelWithGlobalChance(
             botAI,
             PlayerbotTextMgr::instance().GetBotText("broadcast_levelup_generic", placeholders),
-            { {TO_GUILD, 90}, {TO_WORLD, 90}, {TO_GENERAL, 100} }
+            { {TO_GENERAL, 100} }
         );
     }
 
