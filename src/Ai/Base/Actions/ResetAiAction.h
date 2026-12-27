@@ -19,4 +19,15 @@ public:
     bool Execute(Event event) override;
 };
 
+// Lightweight "reset" requested by stuck-recovery strategies (#3096):
+// clears current actions/targets/movement like the chat "reset" command,
+// without wiping AI configuration the way "reset botAI" does.
+class ResetAction : public Action
+{
+public:
+    ResetAction(PlayerbotAI* botAI) : Action(botAI, "reset") {}
+
+    bool Execute(Event event) override;
+};
+
 #endif

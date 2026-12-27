@@ -306,8 +306,10 @@ bool OpenLootAction::CanOpenLock(LootObject& lootObject, SpellInfo const* spellI
 
     for (uint8 effIndex = 0; effIndex <= EFFECT_2; effIndex++)
     {
-        if (spellInfo->Effects[effIndex].Effect != SPELL_EFFECT_OPEN_LOCK &&
-            spellInfo->Effects[effIndex].Effect != SPELL_EFFECT_SKINNING)
+        // Creature-harvesting effects (SKINNING, e.g. Herb Gathering 32605)
+        // share MiscValue with Pick Lock but cannot open a game object;
+        // accepting them made rogue bots cast Herb Gathering on chests (#3036).
+        if (spellInfo->Effects[effIndex].Effect != SPELL_EFFECT_OPEN_LOCK)
             continue;
 
         if (uint32(spellInfo->Effects[effIndex].MiscValue) == lootObject.GetLockType())

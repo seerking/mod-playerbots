@@ -28,6 +28,9 @@
 #include "UnitScript.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotCommandScript.h"
+#include "ObjectMgr.h"
+#include "PlayerbotFactory.h"
+#include "SpellMgr.h"
 #include "PlayerbotGuildMgr.h"
 #include "PlayerbotSpellRepository.h"
 #include "PlayerbotWorldThreadProcessor.h"
@@ -45,6 +48,45 @@
 // TopicChat: pending replies to real players speaking in channels.
 struct TopicPendingReply { std::string playerName; uint8 teamId; uint8 kind; uint32 delayMs; };
 static std::vector<TopicPendingReply> g_topicPendingReplies;
+
+// Lines mixing in English words (e.g. English mob names) read as machine
+// text; skip them. Short tech abbreviations (AI, PS) and common gaming
+// terms (WOW, APP, DPS, BOSS, PVP, PVE) are allowed.
+static bool HasEnglishWord(std::string const& line)
+{
+    static char const* const kAllowed[] = {"WOW", "APP", "DPS", "BOSS", "PVP", "PVE"};
+    size_t i = 0;
+    while (i < line.size())
+    {
+        unsigned char c = static_cast<unsigned char>(line[i]);
+        if (c >= 0x80 || !std::isalpha(c))
+        {
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        std::string word;
+        while (j < line.size())
+        {
+            unsigned char d = static_cast<unsigned char>(line[j]);
+            if (d >= 0x80 || !std::isalpha(d))
+                break;
+            word += static_cast<char>(std::toupper(d));
+            ++j;
+        }
+        if (word.size() >= 3)
+        {
+            bool allowed = false;
+            for (char const* a : kAllowed)
+                if (word == a)
+                    allowed = true;
+            if (!allowed)
+                return true;
+        }
+        i = j;
+    }
+    return false;
+}
 
 class PlayerbotsDatabaseScript : public DatabaseScript
 {
@@ -173,7 +215,7 @@ bool CanAutoAttack(Player* player, Unit* target)
         return false;
     if (!player->IsAlive() || !target->IsAlive())
         return false;
-    if (player->IsMounted() || player->HasStealthAura())
+    if (player->IsMounted() || player->HasStealthAura() || player->IsPolymorphed())
         return false;
     if (player->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_CHARMED))
         return false;
@@ -249,6 +291,71 @@ public:
     }
 };
 
+namespace
+{
+// Death knight bots created in Ebon Hold only spend level-55 points there
+// and keep the rest unspent forever after leaving (#3043).
+void FixDeathKnightTalents(Player* player)
+{
+    if (!player || player->getClass() != CLASS_DEATH_KNIGHT || player->GetMapId() == 609)
+        return;
+    if (!GET_PLAYERBOT_AI(player) || player->GetFreeTalentPoints() < 3)
+        return;
+    bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(player);
+    if (isRandomBot ? !sPlayerbotAIConfig.AutoPickTalents
+                    : !sPlayerbotAIConfig.AutoPickTalentsForPlayerControlledBots)
+        return;
+    PlayerbotFactory factory(player, player->GetLevel());
+    factory.InitTalentsTree(true, true, isRandomBot);
+}
+
+// Account-shared mounts and companion pets for real players: learn every
+// mount/companion spell any character on the account already knows.
+// Riding skill / level requirements still apply when summoning.
+void LearnAccountSharedMountsPets(Player* player)
+{
+    if (!player || player->GetSession()->IsHeadless())
+        return;
+    QueryResult result = CharacterDatabase.Query(
+        "SELECT DISTINCT cs.spell FROM character_spell cs "
+        "JOIN characters c ON cs.guid = c.guid "
+        "WHERE c.account = {} AND cs.guid <> {} AND cs.active = 1",
+        player->GetSession()->GetAccountId(), player->GetGUID().GetCounter());
+    if (!result)
+        return;
+    uint32 learned = 0;
+    do
+    {
+        uint32 const spellId = (*result)[0].Get<uint32>();
+        if (player->HasSpell(spellId))
+            continue;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
+        if (!info)
+            continue;
+        bool shareable = info->HasAura(SPELL_AURA_MOUNTED);
+        if (!shareable)
+        {
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS && !shareable; ++i)
+            {
+                if (info->Effects[i].Effect != SPELL_EFFECT_SUMMON)
+                    continue;
+                if (CreatureTemplate const* tmpl =
+                        sObjectMgr->GetCreatureTemplate(info->Effects[i].MiscValue))
+                    shareable = tmpl->type == CREATURE_TYPE_CRITTER;
+            }
+        }
+        if (shareable)
+        {
+            player->learnSpell(spellId);
+            ++learned;
+        }
+    } while (result->NextRow());
+    if (learned)
+        ChatHandler(player->GetSession()).PSendSysMessage(
+            "Account-shared mounts/pets: learned {} spell(s) from your other characters.", learned);
+}
+} // namespace
+
 class PlayerbotsPlayerScript : public PlayerScript
 {
 public:
@@ -308,7 +415,11 @@ public:
                 ChatHandler(player->GetSession()).SendSysMessage(
                     "|cff00ff00Playerbots:|r The server is configured with " + maxAllowedBotCount + " bots.");
             }
+
+            LearnAccountSharedMountsPets(player);
         }
+        else
+            FixDeathKnightTalents(player);
     }
 
     void OnPlayerBeforeLogout(Player* player) override
@@ -619,6 +730,8 @@ public:
     // Bots update map strategies in HandleTeleportAck, which selfbots never reach.
     void OnPlayerMapChanged(Player* player) override
     {
+        FixDeathKnightTalents(player);
+
         if (!IsSelfBot(player))
             return;
 
@@ -1041,6 +1154,9 @@ private:
             // Skip lines where the bot says its own name.
             if (line.find(bot->GetName()) != std::string::npos)
                 continue;
+            // Skip lines mixing in English words (English mob names etc.).
+            if (HasEnglishWord(line))
+                continue;
 
             ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId());
             if (!cMgr)
@@ -1331,10 +1447,11 @@ private:
         line = ReplaceAll(line, "{topic}", topic.title);
         line = ReplaceAll(line, "{prev}", _convPrevSpeaker.empty() ? std::string("楼上") : _convPrevSpeaker);
         line = ReplaceAll(line, "{bot}", bot->GetName());
-        // Skip lines where the bot says its own name; move on quickly.
-        if (line.find(bot->GetName()) != std::string::npos)
+        // Skip lines where the bot says its own name or mixes in English
+        // words; move on quickly.
+        if (line.find(bot->GetName()) != std::string::npos || HasEnglishWord(line))
         {
-            LOG_INFO("playerbots", "TopicChat: skip self-name line bot={} line={}", bot->GetName(), line);
+            LOG_INFO("playerbots", "TopicChat: skip self-name/english line bot={} line={}", bot->GetName(), line);
             ++_convSaid;
             _convIntervalMs = 1000;
             if (_convSaid >= _convTotal)

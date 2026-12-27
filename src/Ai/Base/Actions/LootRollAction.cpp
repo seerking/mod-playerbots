@@ -64,7 +64,7 @@ bool LootRollAction::Execute(Event /*event*/)
             {
                 case ITEM_CLASS_WEAPON:
                 case ITEM_CLASS_ARMOR:
-                    if (usage == ITEM_USAGE_EQUIP || usage == ITEM_USAGE_REPLACE || usage == ITEM_USAGE_BAD_EQUIP)
+                    if (usage == ITEM_USAGE_EQUIP || usage == ITEM_USAGE_REPLACE)
                     {
                         if (!RollUniqueCheck(proto, bot))
                             vote = NEED;
@@ -74,7 +74,7 @@ bool LootRollAction::Execute(Event /*event*/)
                             vote = GREED;
                     }
                     else if (usage != ITEM_USAGE_NONE)
-                        vote = GREED;
+                        vote = GREED; // includes BAD_EQUIP: usable but not an upgrade
                     break;
                 case ITEM_CLASS_RECIPE:
                     if (!sPlayerbotAIConfig.LootRollRecipe)

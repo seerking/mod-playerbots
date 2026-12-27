@@ -22,6 +22,7 @@
 #include "GameObjectData.h"
 #include "GameTime.h"
 #include "GuildMgr.h"
+#include "Hyperlinks.h"
 #include "LFGMgr.h"
 #include "LastMovementValue.h"
 #include "LastSpellCastValue.h"
@@ -82,6 +83,40 @@ std::map<uint64, uint64> lastGroupedMaster;
 // Last time a disband logout was queued per bot, to avoid queueing one
 // every AI tick while the world thread has not executed it yet.
 std::map<uint64, time_t> disbandLogoutQueuedAt;
+// First time a grouped bot was seen with no real player online in its
+// group (all real players logged out without disbanding, #3013).
+std::map<uint64, time_t> noRealPlayerSince;
+
+// Bot chat with malformed hyperlinks poisons the chat history attached to
+// GM tickets and ticket creation then fails validation (#3056). Valid
+// links pass untouched; invalid markup is stripped, keeping the text.
+std::string SanitizeBotChat(std::string const& msg)
+{
+    if (msg.find('|') == std::string::npos || Acore::Hyperlinks::CheckAllLinks(msg))
+        return msg;
+    std::string out;
+    for (size_t i = 0; i < msg.size();)
+    {
+        if (msg[i] != '|' || i + 1 >= msg.size())
+        {
+            if (msg[i] != '|')
+                out += msg[i];
+            ++i;
+            continue;
+        }
+        char const next = msg[i + 1];
+        if (next == '|') { out += "||"; i += 2; }
+        else if (next == 'c') { i += 2; while (i < msg.size() && std::isxdigit(static_cast<unsigned char>(msg[i]))) ++i; }
+        else if (next == 'H')
+        {
+            size_t const end = msg.find("|h", i + 2);
+            i = (end == std::string::npos) ? msg.size() : end + 2;
+        }
+        else if (next == 'h' || next == 'r') { i += 2; }
+        else { i += 2; }
+    }
+    return out;
+}
 }
 
 std::vector<std::string> PlayerbotAI::dispel_whitelist = {
@@ -523,9 +558,58 @@ void PlayerbotAI::UpdateAIGroupMaster()
 
     if (master && group && master->GetGroup() == group && !GET_PLAYERBOT_AI(master))
     {
-        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetRawValue();
+        lastGroupedMaster[bot->GetGUID().GetRawValue()] = master->GetGUID().GetCounter();
         disbandLogoutQueuedAt.erase(bot->GetGUID().GetRawValue());
+        noRealPlayerSince.erase(bot->GetGUID().GetRawValue());
     }
+
+    // All real players logged out without disbanding (#3013): the group
+    // still exists with only bots (master was cleared on logout), so the
+    // disband path below never fires and bots stay locked in the raid.
+    // After a grace period for quick relogs, reuse the disband logout.
+    if (group && !bot->InBattleground() &&
+        lastGroupedMaster.count(bot->GetGUID().GetRawValue()))
+    {
+        bool groupHasRealPlayer = false;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (member && member != bot && IsRealPlayer(member))
+            {
+                groupHasRealPlayer = true;
+                break;
+            }
+        }
+        uint64 const botGuidRaw = bot->GetGUID().GetRawValue();
+        if (groupHasRealPlayer)
+            noRealPlayerSince.erase(botGuidRaw);
+        else if (!bot->IsInCombat())
+        {
+            time_t const now = time(nullptr);
+            time_t& since = noRealPlayerSince[botGuidRaw];
+            if (!since)
+                since = now;
+            bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
+            if (now - since >= 120 && (isRandomBot || !sPlayerbotAIConfig.KeepAltsInGroup))
+            {
+                time_t& queuedAt = disbandLogoutQueuedAt[botGuidRaw];
+                if (now - queuedAt >= 5)
+                {
+                    queuedAt = now;
+                    if (!isRandomBot)
+                        LeaveOrDisbandGroup();
+                    PlayerbotWorldThreadProcessor::instance().QueueOperation(
+                        std::make_unique<BotGroupDisbandLogoutOperation>(
+                            bot->GetGUID(),
+                            ObjectGuid::Create<HighGuid::Player>(
+                                ObjectGuid::LowType(lastGroupedMaster[botGuidRaw]))));
+                }
+                return;
+            }
+        }
+    }
+    else if (!group)
+        noRealPlayerSince.erase(bot->GetGUID().GetRawValue());
 
     // Bot in BG, but master no longer part of a group: release master
     // Exclude alt and addclass bots as they rely on current (real player) master, security-wise.
@@ -543,7 +627,7 @@ void PlayerbotAI::UpdateAIGroupMaster()
         (!group || master->GetGroup() != group))
     {
         bool const wasGroupedWithMaster =
-            lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetRawValue();
+            lastGroupedMaster[bot->GetGUID().GetRawValue()] == master->GetGUID().GetCounter();
         bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
 
         // Another real player is still in the bot's group: just release the
@@ -3157,7 +3241,8 @@ std::vector<Player*> PlayerbotAI::GetAllPlayersInGroup()
 
 bool PlayerbotAI::SayToGuild(std::string const& msg)
 {
-    if (msg.empty())
+    std::string const cleanMsg = SanitizeBotChat(msg);
+    if (cleanMsg.empty())
     {
         return false;
     }
@@ -3170,7 +3255,7 @@ bool PlayerbotAI::SayToGuild(std::string const& msg)
             {
                 return false;
             }
-            guild->BroadcastToGuild(bot->GetSession(), false, msg.c_str(), LANG_UNIVERSAL);
+            guild->BroadcastToGuild(bot->GetSession(), false, cleanMsg.c_str(), LANG_UNIVERSAL);
             return true;
         }
     }
@@ -3180,7 +3265,8 @@ bool PlayerbotAI::SayToGuild(std::string const& msg)
 
 bool PlayerbotAI::SayToWorld(std::string const& msg)
 {
-    if (msg.empty())
+    std::string const cleanMsg = SanitizeBotChat(msg);
+    if (cleanMsg.empty())
     {
         return false;
     }
@@ -3192,7 +3278,7 @@ bool PlayerbotAI::SayToWorld(std::string const& msg)
     // no zone
     if (Channel* worldChannel = cMgr->GetChannel("World", bot))
     {
-        worldChannel->Say(bot->GetGUID(), msg.c_str(), LANG_UNIVERSAL);
+        worldChannel->Say(bot->GetGUID(), cleanMsg.c_str(), LANG_UNIVERSAL);
         return true;
     }
 
@@ -3201,8 +3287,9 @@ bool PlayerbotAI::SayToWorld(std::string const& msg)
 
 bool PlayerbotAI::SayToChannel(std::string const& msg, ChatChannelId const& chanId)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     // Checks whether the message or ChannelMgr is valid
-    if (msg.empty())
+    if (cleanMsg.empty())
         return false;
 
     ChannelMgr* cMgr = ChannelMgr::forTeam(bot->GetTeamId());
@@ -3250,7 +3337,7 @@ bool PlayerbotAI::SayToChannel(std::string const& msg, ChatChannelId const& chan
             // Final check to ensure the channel is correct before trying to say something
             if (channel)
             {
-                channel->Say(bot->GetGUID(), msg.c_str(), LANG_UNIVERSAL);
+                channel->Say(bot->GetGUID(), cleanMsg.c_str(), LANG_UNIVERSAL);
                 return true;
             }
         }
@@ -3261,11 +3348,12 @@ bool PlayerbotAI::SayToChannel(std::string const& msg, ChatChannelId const& chan
 
 bool PlayerbotAI::SayToParty(std::string const& msg)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     if (!bot->GetGroup())
         return false;
 
     WorldPacket data;
-    ChatHandler::BuildChatPacket(data, CHAT_MSG_PARTY, LANG_UNIVERSAL, bot->GetGUID(), {}, msg, CHAT_TAG_NONE,
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_PARTY, LANG_UNIVERSAL, bot->GetGUID(), {}, cleanMsg, CHAT_TAG_NONE,
                                  bot->GetName());
 
     for (auto receiver : GetRealPlayersInGroup())
@@ -3278,11 +3366,12 @@ bool PlayerbotAI::SayToParty(std::string const& msg)
 
 bool PlayerbotAI::SayToRaid(std::string const& msg)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     if (!bot->GetGroup() || !bot->GetGroup()->isRaidGroup())
         return false;
 
     WorldPacket data;
-    ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, LANG_UNIVERSAL, bot->GetGUID(), {}, msg, CHAT_TAG_NONE,
+    ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, LANG_UNIVERSAL, bot->GetGUID(), {}, cleanMsg, CHAT_TAG_NONE,
                                  bot->GetName());
 
     for (auto receiver : GetRealPlayersInGroup())
@@ -3295,13 +3384,14 @@ bool PlayerbotAI::SayToRaid(std::string const& msg)
 
 bool PlayerbotAI::Yell(std::string const& msg)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     if (bot->GetTeamId() == TeamId::TEAM_ALLIANCE)
     {
-        bot->Yell(msg, LANG_COMMON);
+        bot->Yell(cleanMsg, LANG_COMMON);
     }
     else
     {
-        bot->Yell(msg, LANG_ORCISH);
+        bot->Yell(cleanMsg, LANG_ORCISH);
     }
 
     return true;
@@ -3309,13 +3399,14 @@ bool PlayerbotAI::Yell(std::string const& msg)
 
 bool PlayerbotAI::Say(std::string const& msg)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     if (bot->GetTeamId() == TeamId::TEAM_ALLIANCE)
     {
-        bot->Say(msg, LANG_COMMON);
+        bot->Say(cleanMsg, LANG_COMMON);
     }
     else
     {
-        bot->Say(msg, LANG_ORCISH);
+        bot->Say(cleanMsg, LANG_ORCISH);
     }
 
     return true;
@@ -3323,6 +3414,7 @@ bool PlayerbotAI::Say(std::string const& msg)
 
 bool PlayerbotAI::Whisper(std::string const& msg, std::string const& receiverName)
 {
+    std::string const cleanMsg = SanitizeBotChat(msg);
     const auto receiver = ObjectAccessor::FindPlayerByName(receiverName);
     if (!receiver)
     {
@@ -3331,11 +3423,11 @@ bool PlayerbotAI::Whisper(std::string const& msg, std::string const& receiverNam
 
     if (bot->GetTeamId() == TeamId::TEAM_ALLIANCE)
     {
-        bot->Whisper(msg, LANG_COMMON, receiver);
+        bot->Whisper(cleanMsg, LANG_COMMON, receiver);
     }
     else
     {
-        bot->Whisper(msg, LANG_ORCISH, receiver);
+        bot->Whisper(cleanMsg, LANG_ORCISH, receiver);
     }
 
     return true;
@@ -3368,6 +3460,22 @@ bool PlayerbotAI::TellMasterNoFacing(std::string const text, PlayerbotSecurityLe
     if (!lastSaid || (time(nullptr) - lastSaid) >= sPlayerbotAIConfig.RepeatDelay / 1000)
     {
         whispers[text] = time(nullptr);
+
+        // Autonomous status reports go to the party/raid channel when bot and
+        // master share a group; direct replies within 15s of a master command
+        // stay whispers. Ungrouped reports are already blocked by
+        // IsTellAllowed outside that command window.
+        bool const commandReply = time(nullptr) - whispers["\x01mastercmd"] <= 15;
+        Group* botGroup = bot->GetGroup();
+        if (!commandReply && botGroup && master->GetGroup() == botGroup &&
+            !GET_PLAYERBOT_AI(master) && !IsSelfBot(master))
+        {
+            if (botGroup->isRaidGroup())
+                SayToRaid(text);
+            else
+                SayToParty(text);
+            return true;
+        }
 
         ChatMsg type = CHAT_MSG_WHISPER;
         if (currentChat.second - time(nullptr) >= 1)
