@@ -308,6 +308,15 @@ public:
 
     std::string const Format() override;
     Unit* Get() override;
+    Unit* LazyGet() override { return Get(); }
+    Unit*& RefGet() override { value = Get(); return value; }
+    void Set(Unit* val) override;
+    void Reset() override;
+
+private:
+    // Cached unit is re-resolved by GUID; never dereference a cached raw
+    // pointer, it may already be freed (#2851).
+    ObjectGuid lastGuid;
 };
 
 class CDPairCalculatedValue : public CalculatedValue<CreatureData const*>
@@ -369,12 +378,20 @@ class UnitManualSetValue : public ManualSetValue<Unit*>
 {
 public:
     UnitManualSetValue(PlayerbotAI* botAI, Unit* defaultValue, std::string const name = "value")
-        : ManualSetValue<Unit*>(botAI, defaultValue, name)
+        : ManualSetValue<Unit*>(botAI, defaultValue, name),
+          lastGuid(defaultValue ? defaultValue->GetGUID() : ObjectGuid::Empty)
     {
     }
 
     std::string const Format() override;
     Unit* Get() override;
+    Unit* LazyGet() override { return Get(); }
+    Unit*& RefGet() override { value = Get(); return value; }
+    void Set(Unit* val) override;
+    void Reset() override;
+
+private:
+    ObjectGuid lastGuid;
 };
 
 class DisperseDistanceValue : public ManualSetValue<float>

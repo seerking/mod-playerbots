@@ -23,6 +23,9 @@
 #include "GuildTaskMgr.h"
 #include "LootAction.h"
 #include "PlayerScript.h"
+#include "Spell.h"
+#include "Timer.h"
+#include "UnitScript.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotCommandScript.h"
 #include "PlayerbotGuildMgr.h"
@@ -135,6 +138,117 @@ public:
     }
 };
 
+
+// ---- Auto-attack for real players (2026-12-27) ----
+// 1) Casting a damaging spell/ability at a hostile target starts melee
+//    auto-attack on it (like /startattack), once per cast.
+// 2) Being damaged by a hostile unit starts melee auto-attack on the
+//    attacker, unless already melee-attacking someone.
+// Real players only (bots have headless sessions). Hunters never trigger
+// (would cancel auto-shot); casters only within melee range; melee classes
+// within 15 yards. No trigger while stealthed, mounted, dead or controlled.
+// Retaliation has a 10s per-target cooldown so manually stopping attack is
+// not immediately overridden by the next incoming hit.
+namespace
+{
+bool IsMeleeClass(Player* player)
+{
+    switch (player->getClass())
+    {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+        case CLASS_ROGUE:
+        case CLASS_DEATH_KNIGHT:
+        case CLASS_SHAMAN:
+        case CLASS_DRUID:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool CanAutoAttack(Player* player, Unit* target)
+{
+    if (!IsRealPlayer(player) || !target || target == player)
+        return false;
+    if (!player->IsAlive() || !target->IsAlive())
+        return false;
+    if (player->IsMounted() || player->HasStealthAura())
+        return false;
+    if (player->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_CHARMED))
+        return false;
+    if (!player->IsValidAttackTarget(target))
+        return false;
+    if (player->getClass() == CLASS_HUNTER)
+        return false;
+    if (player->IsWithinMeleeRange(target))
+        return true;
+    // Melee classes may open auto-attack from a short distance; the server
+    // does not make the character chase, swings land once in range.
+    return IsMeleeClass(player) && player->IsWithinDist(target, 15.0f);
+}
+
+bool SpellDealsDamage(SpellInfo const* spellInfo)
+{
+    if (!spellInfo || spellInfo->IsPositive())
+        return false;
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+    {
+        SpellEffectInfo const& eff = spellInfo->Effects[i];
+        switch (eff.Effect)
+        {
+            case SPELL_EFFECT_SCHOOL_DAMAGE:
+            case SPELL_EFFECT_WEAPON_DAMAGE:
+            case SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL:
+            case SPELL_EFFECT_NORMALIZED_WEAPON_DMG:
+            case SPELL_EFFECT_HEALTH_LEECH:
+                return true;
+            case SPELL_EFFECT_APPLY_AURA:
+                if (eff.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE ||
+                    eff.ApplyAuraName == SPELL_AURA_PERIODIC_LEECH ||
+                    eff.ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE_PERCENT)
+                    return true;
+                break;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+std::unordered_map<ObjectGuid, std::pair<ObjectGuid, uint32>>& LastAutoAttack()
+{
+    static std::unordered_map<ObjectGuid, std::pair<ObjectGuid, uint32>> last;
+    return last;
+}
+} // namespace
+
+class PlayerbotsAutoAttackUnitScript : public UnitScript
+{
+public:
+    PlayerbotsAutoAttackUnitScript() : UnitScript("PlayerbotsAutoAttackUnitScript", true, { UNITHOOK_ON_DAMAGE }) { }
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
+    {
+        if (!damage || !attacker || !victim)
+            return;
+        Player* player = victim->ToPlayer();
+        if (!CanAutoAttack(player, attacker))
+            return;
+        // Already melee-attacking someone: do not steal the target.
+        if (player->GetVictim() && player->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+            return;
+        // Cooldown per target so a manual stop is respected for a while.
+        uint32 now = getMSTime();
+        auto& last = LastAutoAttack();
+        auto itr = last.find(player->GetGUID());
+        if (itr != last.end() && itr->second.first == attacker->GetGUID() && now - itr->second.second < 10000)
+            return;
+        if (player->Attack(attacker, true))
+            last[player->GetGUID()] = { attacker->GetGUID(), now };
+    }
+};
+
 class PlayerbotsPlayerScript : public PlayerScript
 {
 public:
@@ -152,8 +266,22 @@ public:
         PLAYERHOOK_CAN_PLAYER_USE_CHANNEL_CHAT,
         PLAYERHOOK_ON_GIVE_EXP,
         PLAYERHOOK_ON_BEFORE_TELEPORT,
-        PLAYERHOOK_ON_MAP_CHANGED
+        PLAYERHOOK_ON_MAP_CHANGED,
+        PLAYERHOOK_ON_SPELL_CAST
     }) {}
+
+    void OnPlayerSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
+    {
+        if (!spell || !SpellDealsDamage(spell->GetSpellInfo()))
+            return;
+        Unit* target = spell->m_targets.GetUnitTarget();
+        if (!CanAutoAttack(player, target))
+            return;
+        if (player->GetVictim() == target && player->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+            return;
+        if (player->Attack(target, true))
+            LastAutoAttack()[player->GetGUID()] = { target->GetGUID(), getMSTime() };
+    }
 
     void OnPlayerLogin(Player* player) override
     {
@@ -1412,6 +1540,7 @@ void AddPlayerbotsScripts()
     new PlayerbotsBattlefieldScript();
     new PlayerbotsDatabaseScript();
     new PlayerbotsPlayerScript();
+    new PlayerbotsAutoAttackUnitScript();
     new PlayerbotsMiscScript();
     new PlayerbotsServerScript();
     new PlayerbotsSessionScript();

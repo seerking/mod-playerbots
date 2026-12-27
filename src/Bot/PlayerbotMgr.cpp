@@ -31,6 +31,7 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <algorithm>
@@ -48,9 +49,17 @@ class BotInitGuard
 public:
     BotInitGuard(ObjectGuid guid) : guid(guid), active(false)
     {
+        // 5s cooldown per bot: spamming init commands can crash the server
+        // (mod-playerbots #1207).
+        uint32 now = getMSTime();
+        auto itr = lastInitTime.find(guid);
+        if (itr != lastInitTime.end() && now - itr->second < 5000)
+            return;
+
         if (!botsBeingInitialized.contains(guid))
         {
             botsBeingInitialized.insert(guid);
+            lastInitTime[guid] = now;
             active = true;
         }
     }
@@ -67,9 +76,11 @@ private:
     ObjectGuid guid;
     bool active;
     static std::unordered_set<ObjectGuid> botsBeingInitialized;
+    static std::unordered_map<ObjectGuid, uint32> lastInitTime;
 };
 
 std::unordered_set<ObjectGuid> BotInitGuard::botsBeingInitialized;
+std::unordered_map<ObjectGuid, uint32> BotInitGuard::lastInitTime;
 std::unordered_map<ObjectGuid, PendingBotLogin> PlayerbotHolder::botLoading;
 
 PlayerbotHolder::PlayerbotHolder() : PlayerbotAIBase(false) {}
@@ -875,7 +886,7 @@ std::string const PlayerbotHolder::ProcessBotCommand(std::string const cmd, Obje
                 return "ok, gear score limit: " + std::to_string(mixedGearScore / PlayerbotAI::GetItemScoreMultiplier(ItemQualities(ITEM_QUALITY_EPIC))) +
                        "(for epic)";
             }
-            else if (cmd.starts_with("init=") && sscanf(cmd.c_str(), "init=%d", &gs) != -1)
+            else if (cmd.starts_with("init=") && sscanf(cmd.c_str(), "init=%d", &gs) == 1 && gs >= 0 && gs <= 100000)
             {
                 PlayerbotFactory factory(bot, master->GetLevel(), ITEM_QUALITY_LEGENDARY, gs);
                 factory.Randomize(false);
